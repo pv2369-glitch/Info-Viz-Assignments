@@ -36,6 +36,7 @@ export function initAbout(data, grand) {
   if (!hasSeen()) dialog.showModal();
 }
 
+// remember that the intro was closed so it doesn't pop up every reload
 const SEEN_KEY = "about-seen";
 
 function markSeen() {

@@ -1,10 +1,11 @@
-import { COLORS } from "../config.js";
+import { COLORS, FORMAT, GROUND_BIN, LOW_HEIGHT_BINS, HEIGHT_SPLIT_LABEL, MIN_KNOWN_DAMAGE } from "../config.js";
 import { getSelection, filterSet } from "../state.js";
 import { createRowChart, attachHover, rowAt } from "./rowChart.js";
 
 let chart;
 
 export function heightLabel(label) {
+  if (label === GROUND_BIN) return "Ground";
   return `${label.replace("-", "–")} ft`;
 }
 
@@ -53,6 +54,42 @@ export function initHeight(selector, lookups, strikes) {
     .attr("fill-opacity", 0.08)
     .attr("stroke", COLORS.accent);
   attachHover(chart, chart.brushLayer);
+  drawSplit(lookups);
+}
+
+// dashed line at 500 ft for the annotation
+function drawSplit(lookups) {
+  const { y } = chart;
+  const lowCodes = LOW_HEIGHT_BINS.map((label) => lookups.height.indexOf(label));
+  const splitY = d3.min(lowCodes, (code) => y(code)) - (y.step() - y.bandwidth()) / 2;
+  chart.svg.insert("line", "g")
+    .attr("x1", chart.plot.left - 4)
+    .attr("x2", chart.plot.right)
+    .attr("y1", splitY)
+    .attr("y2", splitY)
+    .attr("stroke", COLORS.ink)
+    .attr("stroke-width", 1.5)
+    .attr("stroke-dasharray", "5 3")
+    .attr("pointer-events", "none");
+}
+
+function splitNote(t) {
+  if (t.low.known < MIN_KNOWN_DAMAGE || t.high.known < MIN_KNOWN_DAMAGE) {
+    return `Too few strikes with recorded height and damage to compare above and below ${HEIGHT_SPLIT_LABEL}`;
+  }
+  const high = t.high.damaging / t.high.known;
+  const low = t.low.damaging / t.low.known;
+  const numbers = `Above ${HEIGHT_SPLIT_LABEL}: ${FORMAT.pct(high)} damaging vs ${FORMAT.pct(low)} at or below`;
+  if (high > low) return `${numbers} (${d3.format(".1f")(high / low)}× as likely)`;
+  return `${numbers} (not higher in this selection)`;
+}
+
+export function renderHeightNote(t) {
+  const note = d3.select("#height-note");
+  note.selectAll("*").remove();
+  note.text("");
+  note.append("span").attr("class", "annotation-mark");
+  note.append("span").text(splitNote(t));
 }
 
 export function updateHeight() {

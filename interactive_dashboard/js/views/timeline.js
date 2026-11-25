@@ -3,11 +3,21 @@ import { groupCounts, isFilteredExcept, filterSet, getSelection } from "../state
 import { showTooltip, hideTooltip, damageLine } from "../tooltip.js";
 import { renderKey, barFill } from "../key.js";
 
-const MARGIN = { top: 20, right: 12, bottom: 20, left: 40 };
+const MARGIN = { top: 22, right: 12, bottom: 22, left: 44 };
 const LINE_SHARE = 0.62;
 const HANDLE_WIDTH = 8;
 const TICK_YEARS = 5;
+const WINDOW = 12;
 const charts = {};
+let smooth = true;
+
+// centred 12 month average to smooth out the seasonal spikes
+function rolling(values) {
+  const before = Math.floor(WINDOW / 2);
+  return values.map((v, i) => d3.mean(values.slice(Math.max(0, i - before), i - before + WINDOW)));
+}
+
+const viewOf = (chart, values) => (chart.kind === "line" && smooth ? rolling(values) : values);
 
 const shareAxis = (y) => d3.axisLeft(y).ticks(4).tickFormat(d3.format(".1~%"));
 
@@ -19,9 +29,13 @@ function sharesOf(counts) {
 function tooltipHtml(chart, i) {
   const all = chart.allCounts[i];
   const selected = chart.current[i];
-  const lines = [`<strong>${chart.labels[i]}</strong>`, `${FORMAT.count(all)} strikes (${FORMAT.pct(chart.allShares[i])} of all)`];
-  if (isFilteredExcept(chart.name)) {
-    lines.push(`${FORMAT.count(selected.strikes)} match the other filters (${FORMAT.pct(sharesOf(chart.current)[i])} of them)`);
+  const filtered = isFilteredExcept(chart.name);
+  const lines = [`<strong>${chart.labels[i]}</strong>`, `${FORMAT.count(all)} strikes${filtered ? "" : ` (${FORMAT.pct(chart.allShares[i])} of all)`}`];
+  if (filtered) {
+    lines.push(`${FORMAT.count(selected.strikes)} match the other filters`);
+  }
+  if (chart.kind === "line" && smooth) {
+    lines.push(`12-month average around this month: ${FORMAT.pct(viewOf(chart, sharesOf(chart.current))[i])}`);
   }
   lines.push(damageLine(selected));
   return lines.join("<br>");
@@ -35,13 +49,13 @@ function frame(svg, box, spec, x, y, xAxis) {
   const yAxis = g.append("g")
     .attr("transform", `translate(${box.left + MARGIN.left},0)`)
     .call(shareAxis(y));
-  g.append("text")
+  const title = g.append("text")
     .attr("x", box.left + MARGIN.left)
     .attr("y", MARGIN.top - 8)
-    .attr("font-size", 12)
+    .attr("font-size", 14)
     .attr("fill", COLORS.ink)
     .text(spec.title);
-  return { g, yAxis };
+  return { g, yAxis, title };
 }
 
 function lineIndexAt(chart, px) {
@@ -59,7 +73,7 @@ function lineChart(svg, box, spec) {
     .nice()
     .range([box.height - MARGIN.bottom, MARGIN.top]);
   const xAxis = d3.axisBottom(x).tickValues(spec.ticks).tickFormat((i) => spec.tickLabel(i));
-  const { g, yAxis } = frame(svg, box, spec, x, y, xAxis);
+  const { g, yAxis, title } = frame(svg, box, spec, x, y, xAxis);
 
   const area = d3.area()
     .x((v, i) => x(i))
@@ -91,11 +105,12 @@ function lineChart(svg, box, spec) {
     .attr("pointer-events", "none")
     .attr("visibility", "hidden");
 
-  const chart = { ...spec, kind: "line", x, y, g, yAxis, context, area, base, selected, rule, lineGen, current: spec.counts() };
+  const chart = { ...spec, kind: "line", rawTitle: spec.title, x, y, g, yAxis, title, context, area, base, selected, rule, lineGen, current: spec.counts() };
   charts[spec.name] = chart;
   return chart;
 }
 
+// drag to pick a range of months
 function addLineBrush(chart) {
   const [left, right] = chart.x.range();
   chart.brush = d3.brushX()
@@ -226,7 +241,8 @@ export function initTimeline(selector, lookups, strikes) {
 
   addLineBrush(lineChart(svg, { left: 0, right: split, height }, {
     name: "month",
-    title: "% of strikes per month (drag to select a range, click to clear)",
+    title: "% of strikes per month (drag to select, click to clear)",
+    smoothTitle: "% per month, 12-month avg (drag to select, click to clear)",
     labels: lookups.monthLabels,
     allCounts: allByMonth,
     allShares: shareOfAll(allByMonth),
@@ -246,12 +262,14 @@ export function initTimeline(selector, lookups, strikes) {
 }
 
 function fitShares(chart, shares) {
-  chart.y.domain([0, d3.max([...shares, ...chart.allShares]) || 1]).nice();
+  const allShares = viewOf(chart, chart.allShares);
+  chart.y.domain([0, d3.max([...shares, ...allShares]) || 1]).nice();
   chart.yAxis.transition()
     .duration(TRANSITION_MS)
     .call(shareAxis(chart.y));
   if (chart.kind === "line") {
-    chart.context.transition().duration(TRANSITION_MS).attr("d", chart.area);
+    chart.context.datum(allShares).transition().duration(TRANSITION_MS).attr("d", chart.area);
+    chart.title.text(smooth ? chart.smoothTitle : chart.rawTitle);
     return;
   }
   chart.context.transition()
@@ -262,7 +280,7 @@ function fitShares(chart, shares) {
 
 function updateLine(chart) {
   const selected = getSelection(chart.name);
-  const shares = sharesOf(chart.current);
+  const shares = viewOf(chart, sharesOf(chart.current));
   fitShares(chart, shares);
   const baseColour = selected.length > 0 ? COLORS.neutral : barFill([], 0);
   chart.base.datum(shares)
@@ -290,6 +308,17 @@ function updateBars(chart) {
     .attr("height", (v) => chart.y(0) - chart.y(v))
     .attr("fill", (v, i) => barFill(selected, i))
     .attr("stroke", (v, i) => (selected.includes(i) ? COLORS.ink : "none"));
+}
+
+export function initTimelineMode() {
+  const buttons = d3.selectAll("#timeline-mode .chip");
+  buttons.on("click", function () {
+    smooth = this.dataset.mode === "smooth";
+    buttons.attr("aria-pressed", function () {
+      return String((this.dataset.mode === "smooth") === smooth);
+    });
+    updateTimeline();
+  });
 }
 
 export function updateTimeline() {

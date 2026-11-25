@@ -1,5 +1,6 @@
 import { FILES } from "./config.js";
 
+// rows are pre-aggregated, n = number of strikes in that combo
 function parseStrike(row) {
   return {
     m: +row.m,

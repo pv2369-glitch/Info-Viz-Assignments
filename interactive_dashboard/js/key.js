@@ -1,6 +1,7 @@
 import { COLORS } from "./config.js";
 import { isFiltered } from "./state.js";
 
+// gray = all strikes, blue = selection
 export function barFill(selected, code) {
   if (!isFiltered()) return COLORS.neutral;
   if (selected.length > 0 && !selected.includes(code)) return COLORS.neutral;

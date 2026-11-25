@@ -3,8 +3,9 @@ import { groupCounts, getSelection, filterSet, isFilteredExcept } from "../state
 import { showTooltip, hideTooltip, damageLine } from "../tooltip.js";
 import { barFill } from "../key.js";
 
-const MARGIN = { top: 18, right: 40, bottom: 22, left: 78 };
+const MARGIN = { top: 18, right: 40, bottom: 22, left: 112 };
 const GAP = 26;
+const N_WIDTH = 50;
 const STEP = 26;
 const COUNT_SHARE = 0.45;
 const RATE_STEP = 0.1;
@@ -17,13 +18,14 @@ export function rowAt(chart, py) {
   return y.domain()[Math.max(0, Math.min(y.domain().length - 1, i))];
 }
 
+// % damaging only counts strikes where damage was recorded, hidden if too few
 function rateOf(counts) {
   return counts.known >= MIN_RATE_KNOWN ? counts.damaging / counts.known : null;
 }
 
 function rateText(counts) {
   if (counts.known === 0) return "no damage recorded";
-  if (counts.known < MIN_RATE_KNOWN) return `too few to rate (n = ${counts.known})`;
+  if (counts.known < MIN_RATE_KNOWN) return "too few to rate";
   return FORMAT.pct(counts.damaging / counts.known);
 }
 
@@ -46,9 +48,7 @@ function tooltipHtml(chart, code) {
   return [
     `<strong>${chart.formatLabel(chart.labels[code])}</strong>`,
     `${FORMAT.count(counts.strikes)} strikes${filtered ? " matching the other filters" : ""}`,
-    filtered
-      ? `${FORMAT.pct(sharesOf(chart)[code])} of matching strikes vs ${FORMAT.pct(chart.allShares[code])} of all strikes`
-      : `${FORMAT.pct(chart.allShares[code])} of all strikes`,
+    ...(filtered ? [] : [`${FORMAT.pct(chart.allShares[code])} of all strikes`]),
     counts.known > 0 && counts.known < MIN_RATE_KNOWN ? `Fewer than ${MIN_RATE_KNOWN} strikes with recorded damage: too few to rate` : damageLine(counts),
     severityLine(chart, counts),
     `Damage not recorded: ${FORMAT.count(counts.byDamage[chart.unknownDamage])}`,
@@ -78,6 +78,7 @@ export function toggleCode(chart, code) {
   filterSet(chart.dimension, [...selected]);
 }
 
+// shared by species, height and phase: share bar + % damaging bar/dot + n
 export function createRowChart(spec) {
   const container = document.querySelector(spec.selector);
   const { width, height } = container.getBoundingClientRect();
@@ -95,7 +96,7 @@ export function createRowChart(spec) {
   const allKnown = d3.sum(knownCodes, (code) => allTotals[code]);
   const allShares = allTotals.map((n) => n / allKnown);
 
-  const countWidth = (width - left - MARGIN.right - GAP) * COUNT_SHARE;
+  const countWidth = (width - left - MARGIN.right - N_WIDTH - GAP) * COUNT_SHARE;
   const y = d3.scaleBand()
     .domain(spec.upward ? [...knownCodes].reverse() : knownCodes)
     .range([MARGIN.top, plotBottom])
@@ -105,7 +106,7 @@ export function createRowChart(spec) {
     .nice()
     .range([left, left + countWidth]);
   const r = d3.scaleLinear()
-    .range([left + countWidth + GAP, width - MARGIN.right]);
+    .range([left + countWidth + GAP, width - MARGIN.right - N_WIDTH]);
 
   const svgHeight = plotBottom + MARGIN.bottom;
   if (!spec.fit) container.style.flex = "0 0 auto";
@@ -118,11 +119,12 @@ export function createRowChart(spec) {
   const header = (xPos, text) => svg.append("text")
     .attr("x", xPos)
     .attr("y", MARGIN.top - 6)
-    .attr("font-size", 10)
+    .attr("font-size", 13)
     .attr("fill", COLORS.ink)
     .text(text);
   header(x.range()[0], spec.unknown === undefined ? "% of strikes" : "% of strikes recorded");
   header(r.range()[0], "% damaging");
+  header(width - 2, "n").attr("text-anchor", "end");
 
   const countAxis = svg.append("g")
     .attr("transform", `translate(0,${plotBottom})`)
@@ -191,11 +193,20 @@ export function createRowChart(spec) {
     .attr("x", r.range()[0] + 4)
     .attr("y", y.bandwidth() / 2)
     .attr("dy", "0.35em")
-    .attr("font-size", 11)
+    .attr("font-size", 13)
     .attr("fill", COLORS.ink)
     .attr("stroke", "#ffffff")
     .attr("stroke-width", 4)
     .attr("paint-order", "stroke");
+
+  rows.append("text")
+    .attr("class", "n")
+    .attr("x", width - 2)
+    .attr("y", y.bandwidth() / 2)
+    .attr("dy", "0.35em")
+    .attr("text-anchor", "end")
+    .attr("font-size", 13)
+    .attr("fill", COLORS.ink);
 
   if (spec.dividerBefore !== undefined) {
     const dividerY = y(spec.labels.indexOf(spec.dividerBefore)) - (y.step() - y.bandwidth()) / 2;
@@ -289,6 +300,7 @@ function renderChart(chart, rateMax) {
     .transition()
     .duration(TRANSITION_MS)
     .attr("cx", (code) => r(rateOf(chart.current[code]) ?? 0));
+  rows.select(".n").text((code) => FORMAT.compact(chart.current[code].known));
   rows.select(".rate")
     .text((code) => rateText(chart.current[code]))
     .transition()
@@ -310,6 +322,7 @@ function renderChart(chart, rateMax) {
     .attr("aria-pressed", selected.includes(chart.unknownCode));
 }
 
+// height and phase share one rate axis so they line up
 export function updateRowCharts() {
   charts.forEach((chart) => {
     chart.current = groupCounts(chart.dimension, chart.labels.length);

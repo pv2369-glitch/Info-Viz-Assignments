@@ -1,10 +1,11 @@
-import { FORMAT, HEIGHT_SPLIT_LABEL, MIN_KNOWN_DAMAGE } from "./config.js";
+import { FORMAT, GROUND_BIN, HEIGHT_SPLIT_LABEL, MIN_KNOWN_DAMAGE } from "./config.js";
 import { getSelection } from "./state.js";
 
 const monthRange = (labels) => (labels.length > 1 ? `${labels[0]}–${labels[labels.length - 1]}` : labels[0]);
 
 const heightRange = (labels) => {
-  const pretty = labels.map((label) => label.replace("-", "–"));
+  const pretty = labels.map((label) => (label === GROUND_BIN ? "ground" : label.replace("-", "–")));
+  if (labels.length === 1 && labels[0] === GROUND_BIN) return "on the ground";
   return pretty.length > 1 ? `${pretty[0]} to ${pretty[pretty.length - 1]} ft` : `${pretty[0]} ft`;
 };
 
@@ -52,6 +53,7 @@ function describeSelection(lookups) {
     .filter(Boolean);
 }
 
+// re-check the title claim (above vs below 500 ft) for the current selection
 function claimText(t) {
   if (t.low.known < MIN_KNOWN_DAMAGE || t.high.known < MIN_KNOWN_DAMAGE) {
     return "Small sample: too few strikes with known height and damage to compare low and high strikes.";

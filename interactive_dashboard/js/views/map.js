@@ -5,7 +5,11 @@ import { showTooltip, moveTooltip, hideTooltip, damageLine } from "../tooltip.js
 const MAX_RADIUS = 20;
 const PADDING = 8;
 const SELECTED_STROKE = 2.5;
-const MAX_ZOOM = 8;
+const MAX_ZOOM = 32;
+const CLUSTER_MAX_ZOOM = 8;
+const TOP_LABELS = 3;
+const LABEL_CLEARANCE = 9;
+const STATE_LABEL_MIN = [26, 20];
 const CLUSTER_PX = 14;
 const SMALL_RADIUS = 6;
 const rateColour = d3.scaleThreshold().domain(RATE_BREAKS).range(DAMAGE_RAMP);
@@ -35,7 +39,7 @@ function tooltipHtml(mark) {
     : `<strong>${mark.members.length} airports around ${lead.id}</strong> (${[...new Set(mark.members.map((a) => a.state))].join(", ")}), click to zoom in`;
   return [
     title,
-    `${FORMAT.count(counts.damaging)} damaging of ${FORMAT.count(counts.strikes)} strikes${isFilteredExcept("airport") ? " matching the other filters" : ""}`,
+    `${FORMAT.count(counts.damaging)} damaging strikes out of ${FORMAT.count(counts.strikes)}${isFilteredExcept("airport") ? " matching the other filters" : ""}`,
     counts.known < MIN_RATE_KNOWN ? `Fewer than ${MIN_RATE_KNOWN} strikes with recorded damage: too few to rate` : damageLine(counts),
   ].join("<br>");
 }
@@ -43,7 +47,7 @@ function tooltipHtml(mark) {
 function renderLegend(selector, r, unmapped) {
   const legend = d3.select(selector);
   const sizes = legend.append("span").attr("class", "key-item");
-  sizes.append("span").attr("class", "legend-title").text("Area = damaging strikes:");
+  sizes.append("span").attr("class", "legend-title").text("Bigger = more damaging strikes:");
   const max = r.domain()[1];
   const magnitude = 10 ** Math.floor(Math.log10(max));
   const top = Math.floor(max / magnitude) * magnitude;
@@ -62,19 +66,19 @@ function renderLegend(selector, r, unmapped) {
     svg.append("text")
       .attr("x", x + radius * 2 + 3)
       .attr("y", biggest * 2)
-      .attr("font-size", 11)
+      .attr("font-size", 13)
       .attr("fill", COLORS.ink)
       .text(d3.format("~s")(value));
-    x += radius * 2 + 30;
+    x += radius * 2 + 28;
   });
   svg.attr("width", x);
 
   const colours = legend.append("span").attr("class", "key-item");
-  colours.append("span").attr("class", "legend-title").text("% damaging:");
+  colours.append("span").attr("class", "legend-title").text("Darker = higher % damaging:");
   const bounds = [0, ...RATE_BREAKS];
   DAMAGE_RAMP.forEach((colour, i) => {
     const label = i < RATE_BREAKS.length
-      ? `${FORMAT.share(bounds[i])}–${FORMAT.share(bounds[i + 1])}`
+      ? `${bounds[i] * 100}–${FORMAT.share(bounds[i + 1])}`
       : `${FORMAT.share(bounds[i])}+`;
     const item = colours.append("span").attr("class", "key-item");
     item.append("span").attr("class", "key-swatch").style("background", colour).style("border-color", COLORS.outline);
@@ -82,7 +86,7 @@ function renderLegend(selector, r, unmapped) {
   });
   const few = colours.append("span").attr("class", "key-item");
   few.append("span").attr("class", "key-swatch").style("background", "#ffffff").style("border-color", COLORS.outline);
-  few.append("span").text(`too few to rate (<${MIN_RATE_KNOWN})`);
+  few.append("span").text("too few");
 
   d3.selectAll("[data-fact=unmapped]").text(FORMAT.count(unmapped));
 }
@@ -98,16 +102,20 @@ function toggleAirports(ids) {
   setAirports([...selected]);
 }
 
-function zoomTo(mark) {
-  const [x0, x1] = d3.extent(mark.members, (a) => a.xy[0]);
-  const [y0, y1] = d3.extent(mark.members, (a) => a.xy[1]);
-  const fit = 0.5 * Math.min(chart.width / (x1 - x0 || 1), chart.height / (y1 - y0 || 1));
-  const k = Math.min(MAX_ZOOM, Math.max(2 ** (chart.level + 1), fit));
+function zoomToBox([[x0, y0], [x1, y1]], fill, minK = 1) {
+  const fit = fill * Math.min(chart.width / (x1 - x0 || 1), chart.height / (y1 - y0 || 1));
+  const k = Math.min(MAX_ZOOM, Math.max(minK, fit));
   const target = d3.zoomIdentity
     .translate(chart.width / 2, chart.height / 2)
     .scale(k)
     .translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
   chart.svg.transition().duration(TRANSITION_MS * 2).call(chart.zoom.transform, target);
+}
+
+function zoomTo(mark) {
+  const [x0, x1] = d3.extent(mark.members, (a) => a.xy[0]);
+  const [y0, y1] = d3.extent(mark.members, (a) => a.xy[1]);
+  zoomToBox([[x0, y0], [x1, y1]], 0.5, 2 ** (chart.level + 1));
 }
 
 function clickMark(event, mark) {
@@ -128,7 +136,9 @@ function clickMark(event, mark) {
 
 function stateCode(feature) {
   if (!chart.stateCodes.has(feature)) {
-    const inside = chart.placed.filter((airport) => d3.geoContains(feature, [airport.lon, airport.lat]));
+    const [[x0, y0], [x1, y1]] = chart.path.bounds(feature);
+    const inside = chart.placed.filter(({ xy: [x, y], lon, lat }) =>
+      x >= x0 && x <= x1 && y >= y0 && y <= y1 && d3.geoContains(feature, [lon, lat]));
     const counts = d3.rollup(inside, (v) => v.length, (airport) => airport.state);
     const best = d3.greatest(counts, ([, n]) => n);
     chart.stateCodes.set(feature, best ? best[0] : null);
@@ -169,6 +179,9 @@ function clickState(event, additive) {
   const selected = new Set(getSelection("airport"));
   const onlyThis = selected.size === ids.length && isStateSelected(code, selected);
   setAirports(onlyThis ? [] : ids);
+  // zoom in on the clicked state, or back out if it was unselected
+  if (onlyThis) resetZoom();
+  else zoomToBox(chart.path.bounds(feature), 0.85);
 }
 
 function boxSelect(event) {
@@ -192,6 +205,7 @@ function levelFor(k) {
   return Math.min(chart.maxLevel, Math.floor(Math.log2(k) + 1e-9));
 }
 
+// merge nearby small airports at low zoom, big ones always stay separate
 function clusterLevel(level) {
   if (chart.levels.has(level)) return chart.levels.get(level);
   const scale = level >= chart.maxLevel ? 0 : 2 ** level;
@@ -278,7 +292,7 @@ function styleMarks(animate) {
   const { k } = chart.transform;
   const selected = new Set(getSelection("airport"));
   const isSelected = (mark) => mark.members.every((a) => selected.has(a.i));
-  const step = (selection) => (animate ? selection.transition().duration(TRANSITION_MS) : selection);
+  const step = (selection) => (animate ? selection.transition().duration(TRANSITION_MS) : selection.interrupt());
   const groups = chart.markGroups.sort((a, b) => d3.descending(a.counts.damaging, b.counts.damaging));
   groups.filter(isSelected).raise();
 
@@ -299,8 +313,70 @@ function drawStates() {
   chart.statePaths
     .attr("stroke", (f) => (stateOn(f) ? COLORS.accent : COLORS.line))
     .attr("stroke-width", (f) => (stateOn(f) ? SELECTED_STROKE : 0.75) / k);
+  drawStateLabels();
+  drawTopLabels();
 }
 
+// spots inside a state where its initials could go, centre first
+function labelSpots(feature, node) {
+  const [[x0, y0], [x1, y1]] = chart.path.bounds(feature);
+  const centre = chart.path.centroid(feature);
+  const steps = d3.range(0.1, 0.95, 0.1);
+  return [centre, ...d3.cross(steps, steps, (a, b) => [x0 + a * (x1 - x0), y0 + b * (y1 - y0)])]
+    .filter(([x, y]) => node.isPointInFill(new DOMPoint(x, y)))
+    .sort((a, b) => Math.hypot(a[0] - centre[0], a[1] - centre[1]) - Math.hypot(b[0] - centre[0], b[1] - centre[1]));
+}
+
+// initials only show when there is room and no circle in the way
+function drawStateLabels() {
+  const { k } = chart.transform;
+  const isFree = ([x, y]) => chart.marks.every((mark) =>
+    Math.hypot((mark.xy[0] - x) * k, (mark.xy[1] - y) * k) > chart.r(mark.counts.damaging) + LABEL_CLEARANCE);
+  chart.stateLabels.each(function place(d) {
+    const fits = d.w * k >= STATE_LABEL_MIN[0] && d.h * k >= STATE_LABEL_MIN[1];
+    const spot = fits ? d.spots.find(isFree) : null;
+    d3.select(this)
+      .attr("display", spot ? null : "none")
+      .attr("transform", spot ? `translate(${chart.transform.apply(spot)})` : null);
+  });
+}
+
+function topAirports() {
+  const selected = new Set(getSelection("airport"));
+  return chart.placed
+    .filter((airport) => (!selected.size || selected.has(airport.i)) && chart.current[airport.i].damaging > 0)
+    .sort((a, b) => chart.current[b.i].damaging - chart.current[a.i].damaging)
+    .slice(0, TOP_LABELS);
+}
+
+// numbered list beside the map, same numbers sit next to the circles
+function drawTopLabels() {
+  const top = topAirports();
+  const rows = d3.select("#map-top tbody").selectAll("tr").data(top).join("tr");
+  rows.html("");
+  rows.append("td").append("span").attr("class", "map-rank").text((d, i) => i + 1);
+  rows.append("td").attr("title", (d) => d.name).text((d) => d.id);
+  rows.append("td").text((d) => FORMAT.count(chart.current[d.i].damaging));
+  rows.append("td").text((d) => {
+    const { damaging, known } = chart.current[d.i];
+    return known < MIN_RATE_KNOWN ? "too few" : FORMAT.pct(damaging / known);
+  });
+  d3.select("#map-top-title").text(getSelection("airport").length ? "Top airports in selection" : "Top airports");
+
+  const groups = chart.topLayer.selectAll("g").data(top).join((enter) => {
+    const g = enter.append("g");
+    g.append("circle").attr("r", 8).attr("fill", COLORS.ink).attr("stroke", "#ffffff");
+    g.append("text").attr("class", "map-rank-text").attr("text-anchor", "middle").attr("dy", "0.35em");
+    return g;
+  });
+  groups.attr("transform", (d) => {
+    const [x, y] = chart.transform.apply(d.xy);
+    return `translate(${x + chart.r(chart.current[d.i].damaging) + 8},${y})`;
+  });
+  groups.select("text").text((d, i) => i + 1);
+}
+
+// circle area = damaging strikes (sqrt scale), colour = % damaging
 export function initMap(selector, legendSelector, data) {
   const container = document.querySelector(selector);
   const { width, height } = container.getBoundingClientRect();
@@ -346,8 +422,11 @@ export function initMap(selector, legendSelector, data) {
     .attr("stroke", COLORS.accent)
     .attr("stroke-dasharray", "4 3");
 
+  const labelLayer = svg.append("g").attr("pointer-events", "none");
   const markLayer = svg.append("g");
+  const topLayer = svg.append("g").attr("pointer-events", "none");
 
+  // shift is reserved for box select
   const zoom = d3.zoom()
     .scaleExtent([1, MAX_ZOOM])
     .translateExtent([[0, 0], [width, height]])
@@ -359,38 +438,60 @@ export function initMap(selector, legendSelector, data) {
       styleMarks(false);
       drawStates();
       d3.select("#map-zoom-reset").property("disabled", event.transform.k === 1);
+      d3.select("#map-zoom-out").property("disabled", event.transform.k === 1);
+      d3.select("#map-zoom-in").property("disabled", event.transform.k >= MAX_ZOOM);
       d3.select("#reset").property("disabled", !isFiltered() && event.transform.k === 1);
     });
   svg.call(zoom).on("dblclick.zoom", null);
+  svg.on("mouseleave", hideTooltip);
   svg.on("click", (event) => {
     if (!event.shiftKey) clickState(event, false);
   });
   d3.select("#map-zoom-reset")
     .property("disabled", true)
     .on("click", resetZoom);
+  d3.select("#map-zoom-out").property("disabled", true).on("click", () => zoomBy(0.5));
+  d3.select("#map-zoom-in").on("click", () => zoomBy(2));
 
   chart = {
-    svg, zoom, statePaths, r, brush, brushLayer, projection, placed, drawable, markLayer, width, height,
+    svg, zoom, statePaths, r, brush, brushLayer, projection, path, topLayer, placed, drawable, markLayer, width, height,
     tree: d3.quadtree(drawable, (a) => a.xy[0], (a) => a.xy[1]),
     layers: d3.selectAll([stateLayer.node(), markLayer.node()]),
     states: states.features,
     stateCodes: new Map(),
     stateNames: data.lookups.stateNames,
     levels: new Map(),
-    maxLevel: Math.log2(MAX_ZOOM),
+    maxLevel: Math.log2(CLUSTER_MAX_ZOOM),
     airports: data.airports,
     transform: d3.zoomIdentity,
     size: data.airports.length,
     current: initial,
     initial,
   };
+  chart.stateLabels = labelLayer
+    .selectAll("text")
+    .data(states.features.filter((f) => path(f) && stateCode(f)).map((f) => {
+      const [[x0, y0], [x1, y1]] = path.bounds(f);
+      const node = statePaths.filter((other) => other === f).node();
+      return { code: stateCode(f), spots: labelSpots(f, node), w: x1 - x0, h: y1 - y0 };
+    }))
+    .join("text")
+    .attr("class", "map-label")
+    .attr("text-anchor", "middle")
+    .attr("dy", "0.35em")
+    .text((d) => d.code);
   renderLevel(0);
   styleMarks(false);
+  drawStates();
   renderLegend(legendSelector, r, unmapped);
 }
 
 export function isZoomed() {
   return Boolean(chart) && chart.transform.k > 1;
+}
+
+function zoomBy(factor) {
+  chart.svg.transition().duration(TRANSITION_MS).call(chart.zoom.scaleBy, factor);
 }
 
 export function resetZoom() {

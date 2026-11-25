@@ -3,8 +3,8 @@ import { FORMAT } from "./config.js";
 import { initState, onChange, totals, grandTotals, isFiltered, clearAll, getSelection } from "./state.js";
 import { initChips } from "./chips.js";
 import { renderSubtitle } from "./subtitle.js";
-import { initTimeline, updateTimeline } from "./views/timeline.js";
-import { initHeight, updateHeight } from "./views/height.js";
+import { initTimeline, updateTimeline, initTimelineMode } from "./views/timeline.js";
+import { initHeight, updateHeight, renderHeightNote } from "./views/height.js";
 import { initPhase } from "./views/phase.js";
 import { initSpecies } from "./views/species.js";
 import { initMap, updateMap, resetZoom, isZoomed } from "./views/map.js";
@@ -36,6 +36,7 @@ function renderKpis(t, grand, nGroups) {
   setKpi("kpi-species", t.groupsPresent, `of ${nGroups}`);
 }
 
+// load data, set up crossfilter, then draw every view
 async function main() {
   const data = await loadData();
   const { lookups } = data;
@@ -55,6 +56,7 @@ async function main() {
     const grand = grandTotals();
     renderKpis(t, grand, nGroups);
     renderSubtitle(lookups, t, grand);
+    renderHeightNote(t);
     d3.select("#reset").property("disabled", !isFiltered() && !isZoomed());
   };
   renderText();
@@ -65,8 +67,10 @@ async function main() {
   initPhase("#chart-phase", lookups, data.strikes);
   initMap("#chart-map", "#legend-map", data);
   initTimeline("#chart-timeline", lookups, data.strikes);
+  initTimelineMode();
   initSpecies("#chart-species", lookups, data.strikes);
 
+  // runs after every filter change
   const render = () => {
     renderText();
     updateTimeline();
@@ -92,4 +96,5 @@ function showLoadError(error) {
   finishLoading();
 }
 
+// show the error card if anything fails to load
 main().then(finishLoading, showLoadError);

@@ -14,7 +14,7 @@ export function initSpecies(selector, lookups, strikes) {
     rateMax: 1,
     upward: false,
     fit: true,
-    labelWidth: 112,
+    labelWidth: 138,
     dividerBefore: SPECIES_TAIL.find((label) => lookups.species.includes(label)),
     formatLabel: (label) => label,
   });

@@ -152,7 +152,7 @@ h1 {
 .subtitle {
   margin: 4px 0 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .filters {
@@ -168,9 +168,9 @@ h1 {
 }
 
 .chip-label {
-  width: 78px;
+  width: 88px;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .chips {
@@ -185,7 +185,7 @@ h1 {
   background: var(--bg);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -197,13 +197,18 @@ h1 {
 
 .chip-note {
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chip[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: #ffffff;
+}
+
+#timeline-mode .chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
 }
 
 .reset {
@@ -222,7 +227,27 @@ h1 {
 .reset-small {
   padding: 3px 10px;
   border-width: 1px;
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.zoom-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoom-label {
+  margin-right: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+
+#map-zoom-in,
+#map-zoom-out {
+  min-width: 28px;
+  font-size: 14px;
 }
 
 .reset:hover:not(:disabled),
@@ -269,7 +294,7 @@ h1 {
 .kpi-label {
   flex-basis: 100%;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .kpi-value {
@@ -280,13 +305,13 @@ h1 {
 
 .kpi-note {
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .legend {
   min-height: 18px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .column {
@@ -327,11 +352,25 @@ h1 {
   gap: 12px;
 }
 
+.annotation {
+  margin: 0 0 2px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.annotation-mark {
+  display: inline-block;
+  width: 18px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-top: 1.5px dashed var(--ink);
+}
+
 .key {
   display: flex;
   gap: 12px;
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .key-item {
@@ -373,6 +412,88 @@ h1 {
   height: 100%;
 }
 
+.chart .tick text {
+  font-size: 13px;
+}
+
+.map-label {
+  fill: var(--ink-soft);
+  stroke: #ffffff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 12px;
+}
+
+.map-row {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-height: 0;
+}
+
+.map-row .chart {
+  min-width: 0;
+}
+
+.map-side {
+  flex: 0 0 218px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.map-hint {
+  margin: 4px 0 14px;
+  color: var(--ink-soft);
+}
+
+.map-top {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.map-top caption {
+  padding-bottom: 4px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.map-top th {
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--neutral);
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: right;
+  vertical-align: bottom;
+}
+
+.map-top td {
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.map-top th:nth-child(-n + 2),
+.map-top td:nth-child(-n + 2) {
+  text-align: left;
+}
+
+.map-rank {
+  display: inline-block;
+  width: 17px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
+
+.map-rank-text {
+  fill: #ffffff;
+  font-size: 12px;
+}
+
 .map-panel {
   flex: 1.35 1 0;
 }
@@ -392,7 +513,7 @@ h1 {
 .envelope-label {
   white-space: nowrap;
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;

@@ -21,6 +21,7 @@ export const DAMAGE_RAMP = ["#fee6ce", "#fdae6b", "#e6550d", "#7f2704"];
 
 export const TRANSITION_MS = 300;
 
+export const GROUND_BIN = "0";
 export const LOW_HEIGHT_BINS = ["0", "1-500"];
 export const HEIGHT_SPLIT_LABEL = "500 ft";
 export const MIN_KNOWN_DAMAGE = 100;
@@ -33,5 +34,6 @@ export const FORMAT = {
   count: d3.format(","),
   pct: d3.format(".1%"),
   share: d3.format(".0%"),
+  compact: (v) => (v < 1000 ? String(v) : d3.format(".3~s")(v)),
   money: (v) => "$" + d3.format(".3~s")(v).replace("G", "B"),
 };

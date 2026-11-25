@@ -60,6 +60,7 @@ function notify() {
   listeners.forEach((fn) => fn());
 }
 
+// one crossfilter dimension per field, each view filters its own
 export function initState(strikes, lookups) {
   const heightBand = lookups.height.map((label) => {
     if (label === lookups.unknown) return null;
@@ -102,6 +103,7 @@ export function isFiltered() {
   return Object.values(selections).some((codes) => codes.length > 0);
 }
 
+// is anything filtered apart from this view?
 export function isFilteredExcept(name) {
   return Object.entries(selections).some(([other, codes]) => other !== name && codes.length > 0);
 }

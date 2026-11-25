@@ -12,6 +12,7 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <!-- shown only if the data can't load (e.g. opened as a file) -->
   <div class="load-error" role="alert">
     <h2>The data could not be loaded</h2>
     <p class="when-file">
@@ -26,6 +27,7 @@
   </div>
   <div class="dashboard is-loading" aria-busy="true">
 
+    <!-- title, subtitle, filter chips, reset -->
     <header class="top">
       <div class="titles">
         <p class="eyebrow">
@@ -75,24 +77,45 @@
       </div>
     </section>
 
+    <!-- left: map + timeline -->
     <div class="column column-left">
       <div class="legend" id="legend-map"></div>
       <section class="panel map-panel" id="v1">
         <div class="panel-head">
-          <h2 class="panel-title">Damaging strikes by airport (click an airport or state, shift to add, shift-drag a box, scroll to zoom)</h2>
-          <button type="button" class="reset reset-small" id="map-zoom-reset">Reset zoom</button>
+          <h2 class="panel-title">Damaging strikes by airport (click airport or state, shift to add, shift-drag a box)</h2>
+          <div class="zoom-controls">
+            <span class="zoom-label">Zoom</span>
+            <button type="button" class="reset reset-small" id="map-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="reset reset-small" id="map-zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" class="reset reset-small" id="map-zoom-reset">Reset zoom</button>
+          </div>
         </div>
-        <div class="chart" id="chart-map"></div>
+        <div class="map-row">
+          <div class="chart" id="chart-map"></div>
+          <aside class="map-side">
+            <p class="map-hint">Scroll or +/− to zoom, drag to pan</p>
+            <table class="map-top" id="map-top">
+              <caption id="map-top-title"></caption>
+              <thead><tr><th></th><th>Airport</th><th>Damaging strikes (count)</th><th>% damaging</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </aside>
+        </div>
       </section>
       <section class="panel timeline-panel" id="v4">
         <div class="panel-head">
           <h2 class="panel-title">Strikes over time</h2>
           <div class="key" id="key-timeline"></div>
+          <div class="chips" id="timeline-mode">
+            <button type="button" class="chip" data-mode="smooth" aria-pressed="true">12-month average</button>
+            <button type="button" class="chip" data-mode="raw" aria-pressed="false">Monthly</button>
+          </div>
         </div>
         <div class="chart" id="chart-timeline"></div>
       </section>
     </div>
 
+    <!-- right: species + flight envelope (height, phase) -->
     <div class="column column-right">
       <section class="panel species-panel" id="v5">
         <h2 class="panel-title">Species groups (click)</h2>
@@ -105,9 +128,10 @@
         </div>
         <section class="panel height-panel" id="v2">
           <div class="panel-head">
-            <h2 class="panel-title">Height above ground (drag or click)</h2>
+            <h2 class="panel-title">Aircraft height when struck (drag or click)</h2>
             <button type="button" class="chip chip-unknown" id="height-unknown"></button>
           </div>
+          <p class="annotation" id="height-note"></p>
           <div class="chart" id="chart-height"></div>
         </section>
         <section class="panel phase-panel" id="v3">
@@ -121,6 +145,7 @@
     </div>
 
   </div>
+  <!-- intro panel, opens on first visit -->
   <dialog class="about" id="about" aria-labelledby="about-title">
     <p class="eyebrow">About this dashboard</p>
     <h2 id="about-title">When aircraft hit wildlife, which strikes cause damage?</h2>
@@ -135,7 +160,7 @@
       <section>
         <h3>Three questions</h3>
         <ol>
-          <li><strong>How high, and in which phase?</strong> The Flight envelope: height above ground and flight phase.</li>
+          <li><strong>How high, and in which phase?</strong> The Flight envelope: aircraft height when struck and flight phase.</li>
           <li><strong>What hits the aircraft?</strong> Species groups, plus the animal-size and time-of-day chips.</li>
           <li><strong>When and where?</strong> Strikes over time and the airport map.</li>
         </ol>
@@ -145,6 +170,7 @@
         <ul>
           <li>Every chart is a filter: drag across the timeline or height rows, click bars, phases, species or airports.</li>
           <li>Filters combine across charts; each chart keeps showing what is outside its own selection.</li>
+          <li>On the map, scroll or use +/− to zoom and drag to pan. Clicking a state zooms to it.</li>
           <li>Hover any mark for exact numbers. <strong>Reset</strong> clears everything.</li>
           <li>Gray = strike counts, <span class="swatch-inline swatch-damage"></span> orange = damage, <span class="swatch-inline swatch-select"></span> blue = your selection.</li>
         </ul>
