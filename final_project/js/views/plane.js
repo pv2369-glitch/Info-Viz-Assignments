@@ -1,6 +1,5 @@
 import { COLORS, FORMAT, TRANSITION_MS } from "../config.js";
-import { filters, rowPasses } from "../state.js";
-import { loadAirport } from "../data.js";
+import { loadChains } from "../data.js";
 import { showTip, hideTip } from "../tooltip.js";
 import { frame } from "../frame.js";
 import { srTable } from "../srtable.js";
@@ -8,6 +7,7 @@ import { srTable } from "../srtable.js";
 const M = { top: 30, right: 22, bottom: 24, left: 44 };
 let data, f, gGrid, gAxis, gGround, gAir, gDots, gLabels, gHit, gKey;
 let chains = [];
+let failed = false;
 let index = 0;
 let ready = false;
 let requestId = 0;
@@ -36,6 +36,8 @@ export function initPlane(d) {
       .attr("stroke", dash ? COLORS.outline : COLORS.ink).attr("stroke-width", 2).attr("stroke-dasharray", dash);
     k.append("text").attr("class", "label-muted").attr("x", 18).attr("y", 9).text(t);
   });
+  // a print taken mid-animation would catch marks halfway, so jump to the end
+  addEventListener("beforeprint", () => ready && draw(0));
   d3.select("#plane-prev").on("click", () => step(-1));
   d3.select("#plane-next").on("click", () => step(1));
 }
@@ -47,12 +49,18 @@ function step(dir) {
 
 export async function updatePlane() {
   const id = ++requestId;
-  let pool = data.topChains;
-  if (filters.airport !== null) pool = (await loadAirport(data.airports[filters.airport].code)).chains;
+  let next = [];
+  try {
+    next = await loadChains(data);
+    failed = false;
+  } catch {
+    failed = true;
+  }
   if (id !== requestId) return;
-  chains = pool.filter((c) => rowPasses(c.w, c.a, c.h)).sort((a, b) => b.min - a.min).slice(0, 10);
+  chains = next;
   index = 0;
-  if (ready) draw(TRANSITION_MS);
+  // the first chain appears in place; animating from nothing flies every mark in from the corner
+  if (ready) draw(gAir.selectAll("line").empty() ? 0 : TRANSITION_MS);
 }
 
 // scheduled times only carry the clock, so roll past midnight whenever a time goes backwards
@@ -80,8 +88,9 @@ function draw(ms) {
   gKey.attr("transform", `translate(${w - M.right - 140},4)`);
   if (!c) {
     [gGrid, gAxis, gGround, gAir, gDots, gLabels, gHit].forEach((s) => s.selectAll("*").remove());
-    d3.select("#plane-sub").text("No traced chains for this selection.");
-    srTable("plane-table", "No traced chains for this selection", [], []);
+    const msg = failed ? "Couldn't load the plane data. Check your connection and try again." : "No traced chains for this selection.";
+    d3.select("#plane-sub").text(msg);
+    srTable("plane-table", msg, [], []);
     return;
   }
   const legs = timeline(c);
@@ -136,22 +145,37 @@ function draw(ms) {
     .transition().duration(ms)
     .attr("cx", (d) => x(d.t)).attr("cy", (d) => y(d.v));
 
-  // airport codes above the arrival dots; drop ones that would sit on top of the previous label
-  let lastX = -Infinity;
+  // airport codes by the dots, placed greedily (peak first, then ends, then the rest), above or else below; drop what still collides
   const peak = d3.greatest(stops, (d) => d.v);
-  const shown = stops.filter((d) => {
-    const ok = x(d.t) - lastX > 28 || d === peak;
-    if (ok) lastX = x(d.t);
-    return ok;
-  });
+  const isPeak = (d) => d.k === peak.k;
+  const text = (d) => (isPeak(d) ? `${d.code} ${d.v} min late` : d.code);
+  const cls = (d) => (isPeak(d) ? "label-strong halo" : "label halo");
+  const anchor = (d) => (d.k === 0 ? "start" : d.k === stops.length - 1 ? "end" : "middle");
+  const probe = gLabels.append("text").attr("y", 0);
+  const measure = (d) => probe.attr("class", cls(d)).text(text(d)).node().getBBox();
+  const placed = [[w - M.right - 140, w - M.right, 0, 18]];
+  const hits = (b) => placed.some((p) => b[0] < p[1] + 3 && p[0] < b[1] + 3 && b[2] < p[3] + 1 && p[2] < b[3] + 1);
+  const order = [peak, stops[0], stops[stops.length - 1], ...stops].filter((d, i, all) => all.indexOf(d) === i);
+  const shown = [];
+  for (const d of order) {
+    const bb = measure(d), wd = bb.width, cx = x(d.t), cy = y(d.v);
+    const x0 = anchor(d) === "start" ? cx : anchor(d) === "end" ? cx - wd : cx - wd / 2;
+    const box = (ty) => [x0, x0 + wd, ty + bb.y, ty + bb.y + bb.height];
+    const spot = [cy - 8, cy + 18].find((ty) => ty + bb.y >= 0 && ty <= h - M.bottom - 2 && !hits(box(ty)));
+    if (spot === undefined && d !== peak) continue;
+    const ty = spot ?? cy - 8;
+    placed.push(box(ty));
+    shown.push({ ...d, ty });
+  }
+  probe.remove();
   gLabels.selectAll("text")
     .data(shown, (d) => d.k)
     .join("text")
-    .attr("class", (d) => (d === peak ? "label-strong halo" : "label halo"))
-    .attr("text-anchor", (d) => (d.k === 0 ? "start" : d.k === stops.length - 1 ? "end" : "middle"))
-    .text((d) => (d === peak ? `${d.code} ${d.v} min late` : d.code))
+    .attr("class", cls)
+    .attr("text-anchor", anchor)
+    .text(text)
     .transition().duration(ms)
-    .attr("x", (d) => x(d.t)).attr("y", (d) => y(d.v) - 8);
+    .attr("x", (d) => x(d.t)).attr("y", (d) => d.ty);
 
   gHit.selectAll("rect")
     .data(legs, (d) => d.i)
@@ -161,7 +185,7 @@ function draw(ms) {
     .attr("width", (d) => (d.i === legs.length - 1 ? w - M.right : (x(d.t1) + x(legs[d.i + 1].t0)) / 2) - (d.i ? (x(legs[d.i - 1].t1) + x(d.t0)) / 2 : M.left))
     .attr("y", M.top)
     .attr("height", h - M.top - M.bottom)
-    .on("mousemove", (e, d) => showTip(e, `<b>${d.o} → ${d.dst}</b>, scheduled ${d.dep}–${d.arr}<br>` +
+    .on("mousemove", (e, d) => showTip(e, `<b>${d.o} → ${d.dst}</b>, scheduled ${d.dep}-${d.arr}<br>` +
       `Left <b>${d.inh}</b> min late because the plane came in late<br>` +
       `Arrived <b>${d.y1}</b> min late` + (d.own > 0 ? ` (${d.own} min of new delay on this flight)` : "") +
       (d.i ? `<br>${Math.max(0, legs[d.i - 1].y1 - d.inh)} min made up on the ground at ${d.o}` : "")))
@@ -170,8 +194,12 @@ function draw(ms) {
   const al = data.airlines[c.a];
   const date = FORMAT.day(new Date(c.date + "T00:00:00Z"));
   const first = legs[0], end = legs[legs.length - 1];
+  const later = legs.length - 1, flights = later === 1 ? "flight" : "flights";
   srTable("plane-table", `Flights of tail ${c.tail}, minutes behind schedule`, ["From", "To", "Scheduled departure", "Scheduled arrival", "Left late (min)", "Arrived late (min)"],
     legs.map((d) => [d.o, d.dst, d.dep, d.arr, d.inh, d.y1]));
-  d3.select("#plane-sub").html(`How late one ${al.name} plane (${c.tail}) ran, ${date}: <b>${first.y1}</b> min late after its first flight from <b>${first.o}</b>, ` +
-    `still <b>${end.y1}</b> min late <b>${legs.length - 1}</b> flights later.`);
+  // these are the biggest chains, not a typical plane, so the subtitle says so; narrow panels get the short form
+  const sub = d3.select("#plane-sub").html(`Chain <b>#${index + 1}</b> is ${al.name} plane ${c.tail} on ${date}. It landed <b>${first.y1}</b> min late after its first flight from ` +
+    `<b>${first.o}</b> and was <b>${end.y1}</b> min late <b>${later}</b> ${flights} later.`).node();
+  if (sub.scrollHeight > sub.clientHeight + 1)
+    sub.innerHTML = `Chain <b>#${index + 1}</b> (${c.tail}) landed <b>${first.y1}</b> min late from <b>${first.o}</b> and was <b>${end.y1}</b> min late ${later} ${flights} later.`;
 }

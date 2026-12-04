@@ -24,9 +24,8 @@
     <header class="top">
       <div class="titles">
         <h1 id="title" aria-live="polite">Loading 22.5 million flights…</h1>
-        <p class="caveat"><strong>Hand-offs, not proof.</strong>
-          "Inherited" is delay the airline codes as late aircraft. Chains follow one plane by tail number and show where delay moved, not who caused it.
-          <button type="button" class="link" id="about-open">How this is counted</button></p>
+        <p class="caveat"><strong>This shows where delay travelled, not who caused it.</strong>
+          "Inherited" means the airline put the delay down to the plane arriving late from its last flight.</p>
       </div>
       <div class="filters">
         <span class="chip" id="airline-chip"><span>Airline</span> <b id="airline-text">All airlines</b>
@@ -35,22 +34,23 @@
           <button type="button" class="chip-x" id="airport-clear" aria-label="Clear airport" hidden><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-2.6,-2.6L2.6,2.6M2.6,-2.6L-2.6,2.6"/></svg></button></span>
         <span class="chip" id="hours-chip"><span>Hours</span> <b id="hours-text">All day</b>
           <button type="button" class="chip-x" id="hours-clear" aria-label="Clear hours" hidden><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-2.6,-2.6L2.6,2.6M2.6,-2.6L-2.6,2.6"/></svg></button></span>
-        <span class="chip" id="dates-chip"><span>Dates</span> <b id="dates-text">Jan 1, 2023 – Dec 31, 2025</b>
+        <span class="chip" id="dates-chip"><span>Dates</span> <b id="dates-text">Jan 1, 2023 - Dec 31, 2025</b>
           <button type="button" class="chip-x" id="dates-clear" aria-label="Clear dates" hidden><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-2.6,-2.6L2.6,2.6M2.6,-2.6L-2.6,2.6"/></svg></button></span>
         <button type="button" class="reset" id="reset">Reset</button>
+        <button type="button" class="export" id="export" title="Opens the print dialog; choose Save as PDF">Export PDF</button>
       </div>
     </header>
 
     <main class="grid">
       <section class="kpis" aria-label="Totals for the current selection">
-        <div class="kpi kpi-teal kpi-head"><span class="kpi-label">Inherited from previous flight</span><span class="kpi-value" id="kpi-inh">–</span><span class="kpi-note" id="kpi-inh-note"></span></div>
-        <div class="kpi"><span class="kpi-label">Delay minutes</span><span class="kpi-value" id="kpi-delay">–</span><span class="kpi-note" id="kpi-delay-note"></span></div>
-        <div class="kpi"><span class="kpi-label">Traced delay chains</span><span class="kpi-value" id="kpi-chains">–</span><span class="kpi-note" id="kpi-chains-note"></span></div>
-        <div class="kpi"><span class="kpi-label">On time</span><span class="kpi-value" id="kpi-ontime">–</span><span class="kpi-note" id="kpi-ontime-note"></span></div>
+        <div class="kpi kpi-teal kpi-head"><span class="kpi-label">Inherited from previous flight</span><span class="kpi-value" id="kpi-inh">-</span><span class="kpi-note" id="kpi-inh-note"></span></div>
+        <div class="kpi"><span class="kpi-label">Delay minutes</span><span class="kpi-value" id="kpi-delay">-</span><span class="kpi-note" id="kpi-delay-note"></span></div>
+        <div class="kpi"><span class="kpi-label">Traced delay chains</span><span class="kpi-value" id="kpi-chains">-</span><span class="kpi-note" id="kpi-chains-note"></span></div>
+        <div class="kpi"><span class="kpi-label">On time</span><span class="kpi-value" id="kpi-ontime">-</span><span class="kpi-note" id="kpi-ontime-note"></span></div>
       </section>
 
       <section class="panel panel-map">
-        <h2><span class="num"><span>1</span></span>Where a delay goes next
+        <h2>Where a delay goes next
           <span class="zoom"><button type="button" id="map-zoom-in" aria-label="Zoom in"><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-3,0H3M0,-3V3"/></svg></button><button type="button" id="map-zoom-out" aria-label="Zoom out" disabled><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-3,0H3"/></svg></button><button type="button" class="zoom-reset" id="map-zoom-reset" disabled>Reset zoom</button></span></h2>
         <p class="sub" id="map-sub"></p>
         <div class="chart" id="map" role="img" aria-describedby="map-sub" aria-label="Map of US airports: circle size is delay minutes, shade is the share inherited"></div>
@@ -59,7 +59,7 @@
       </section>
 
       <section class="panel panel-airlines">
-        <h2><span class="num"><span>2</span></span>Airlines vs the average
+        <h2>Airlines vs the average
 </h2>
         <p class="sub" id="air-sub"></p>
         <div class="chart" id="airlines" role="img" aria-describedby="air-sub" aria-label="Inherited share by airline"></div>
@@ -67,7 +67,7 @@
       </section>
 
       <section class="panel panel-plane">
-        <h2><span class="num"><span>3</span></span>One plane's day
+        <h2>One plane's day
           <span class="stepper"><button type="button" id="plane-prev" aria-label="Previous chain"><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M1.3,-3L-1.7,0L1.3,3"/></svg></button><span id="plane-count"></span><button type="button" id="plane-next" aria-label="Next chain"><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-1.3,-3L1.7,0L-1.3,3"/></svg></button></span></h2>
         <p class="sub" id="plane-sub"></p>
         <div class="chart" id="plane" role="img" aria-describedby="plane-sub" aria-label="Line chart of how many minutes behind schedule one plane ran across its flights that day, flying and on the ground"></div>
@@ -75,44 +75,24 @@
       </section>
 
       <section class="panel panel-hours">
-        <h2><span class="num"><span>4</span></span>Inherited share by scheduled departure hour <span class="hint">click or drag</span></h2>
+        <h2>Inherited share by scheduled departure hour <span class="hint">click or drag</span></h2>
         <p class="sub" id="hours-sub"></p>
         <div class="chart" id="hours" role="img" aria-describedby="hours-sub" aria-label="Inherited share by scheduled departure hour"></div>
         <div class="sr-only" id="hours-table"></div>
       </section>
 
       <section class="panel panel-weeks">
-        <h2><span class="num"><span>5</span></span>Delay minutes per week, 2023–2025 <span class="hint">drag to choose dates</span>
+        <h2>Delay minutes per week, 2023-2025 <span class="hint">drag to choose dates</span>
           <span class="key"><i class="sw sw-slate"></i><span>own delay</span><i class="sw sw-teal"></i><span>inherited</span><i class="sw sw-partial"></i><span>partial week</span></span></h2>
         <p class="sub" id="weeks-sub"></p>
         <div class="chart" id="weeks" role="img" aria-describedby="weeks-sub" aria-label="Stacked bars of delay minutes per week, own delay and inherited, 2023 to 2025"></div>
         <div class="sr-only" id="weeks-table"></div>
       </section>
     </main>
-
+    <footer class="source">Data: BTS Marketing Carrier On-Time Performance, Jan 2023 - Dec 2025. Airport locations: OurAirports.</footer>
   </div>
 
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <dialog id="about">
-    <h2>How this is counted</h2>
-    <p><b>Delay minutes</b> are the minutes airlines assign to the five BTS delay causes on flights that arrived 15+ minutes late.
-      <b>Inherited</b> is the "late aircraft" cause: the plane arrived late from its previous flight.</p>
-    <p><b>Delay chains.</b> Each plane's flights (by tail number) are put in order. A flight continues a chain when its previous leg landed
-      at this airport within 24 hours, that leg arrived late, and this flight reports late-aircraft minutes. A chain starts at a late flight
-      and needs at least one such follow-on flight. <span data-fact="linkRate"></span> of operated flights link to the same plane's previous leg.</p>
-    <p><b>Hand-offs</b> on the map run from the airport where a chain started to each later airport in it. Airline cause codes are self-reported,
-      so these are hand-offs, not proof of cause.</p>
-    <p><b>Too few late flights.</b> A share needs at least <span data-fact="minLate"></span> late flights behind it. Below that, the airline
-      chart draws no bar and says how many late flights there were, and the map draws the circle white. The hour chart is stricter (at least
-      <span data-fact="minHour"></span> late flights and 2% of the busiest hour) and draws only a short mark on the baseline, because its subtitle names
-      the highest and lowest hours, and picking extremes favours the noisiest small hours.</p>
-    <p><b>How sure a share is.</b> Tooltips give each share a rough ±95% range: about ±8 points at 200–300 late flights, ±5 at 500–1,000,
-      ±2 above 5,000. It comes from comparing odd and even weeks of the same cells. Differences between airlines smaller than this range may be chance.</p>
-    <p><b>Partial weeks.</b> The first and last weeks of 2023–25 are cut short by the date range and are drawn lighter.</p>
-    <p>Airports outside the map projection (Puerto Rico, U.S. Virgin Islands, Pacific territories) are still counted in every total.</p>
-    <p class="src">Data: BTS Marketing Carrier On-Time Performance, Jan 2023 – Dec 2025. Airport locations: OurAirports.</p>
-    <button type="button" id="about-close">Close</button>
-  </dialog>
 </body>
 </html>
