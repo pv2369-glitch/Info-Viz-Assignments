@@ -1,7 +1,5 @@
-// Top 10 delay chains for a filter, from the files written by analysis/74_chain_files.py
 export const CHAIN_SHARDS = 2048;
 
-// split lo..hi into aligned power-of-two blocks, coded level * base + index like the rank files
 function blocks(lo, hi, maxLevel, base) {
   const out = [];
   while (lo <= hi) {
@@ -13,14 +11,12 @@ function blocks(lo, hi, maxLevel, base) {
   return out;
 }
 
-// f = { w0, w1, h0, h1, airlines: [], airport: IATA code or null }; load(path) returns parsed JSON
 export async function topChains(f, load, root = "data/chains") {
   const best = [];
   const keep = (m, c) => best.push([m, c]);
   if (f.airport) {
     const d = await load(`${root}/airport/${f.airport}.json`);
     const as = f.airlines.length ? new Set(f.airlines) : null;
-    // already biggest first, so stop at the tenth match
     for (let i = 0; i < d.c.length && best.length < 10; i++) {
       if (d.w[i] >= f.w0 && d.w[i] <= f.w1 && d.h[i] >= f.h0 && d.h[i] <= f.h1 && (!as || as.has(d.a[i]))) keep(d.m[i], d.c[i]);
     }

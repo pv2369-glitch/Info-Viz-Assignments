@@ -2,7 +2,7 @@ import { COLORS, FORMAT, TRANSITION_MS, MIN_LATE_HOUR } from "../config.js";
 import { filters, byHour, setFilter, rowPasses } from "../state.js";
 import { loadAirport } from "../data.js";
 import { showTip, hideTip } from "../tooltip.js";
-import { frame } from "../frame.js";
+import { frame, textScale } from "../frame.js";
 import { srTable } from "../srtable.js";
 
 const M = { top: 18, right: 10, bottom: 22, left: 36 };
@@ -22,10 +22,9 @@ export function initHours(d) {
   data = d;
   f = frame("#hours", () => {
     ready = true;
-    // a resize keeps the data, so redraw straight away (printing needs it done before the page is captured)
     if (rows.length) draw(0);
     else updateHours(0);
-  });
+  }, M);
   gY = f.svg.append("g").attr("class", "axis");
   gBars = f.svg.append("g");
   gAvg = f.svg.append("g");
@@ -34,7 +33,6 @@ export function initHours(d) {
   gBrush = f.svg.append("g").attr("class", "brush");
   brush = d3.brushX().on("start", (e) => { if (e.sourceEvent) pressX = d3.pointer(e.sourceEvent, f.svg.node())[0]; }).on("end", brushed);
 
-  // all flights, no filters: shown in the tooltip when a filter is on
   const sums = HOURS.map((h) => ({ h, lt: 0, dm: 0, im: 0 }));
   for (const r of data.hours) {
     sums[r.h].lt += r.lt;
@@ -54,8 +52,6 @@ function brushed(event) {
   if (!event.sourceEvent) return;
   const px = d3.pointer(event.sourceEvent, f.svg.node())[0];
   const sel = filters.hours;
-  // a press that barely moves is a click, even on the picked range (where the brush would otherwise drag it):
-  // clicking a picked hour clears the filter, clicking any other hour picks it
   if (!event.selection || (pressX !== null && Math.abs(px - pressX) < 4)) {
     const h = hourAt(px);
     const inside = sel && h >= sel[0] && h <= sel[1];
@@ -63,12 +59,10 @@ function brushed(event) {
   } else {
     const [a, b] = event.selection;
     let lo = hourAt(a + x.step() / 2), hi = hourAt(b - x.step() / 2);
-    // a drag narrower than one bar would round to an empty range, so it picks the hour it's on
     if (hi < lo) lo = hi = hourAt((a + b) / 2);
     setFilter("hours", [lo, hi]);
   }
   pressX = null;
-  // snap the box to whole bars even when the filter didn't change (then nothing redraws)
   const now = filters.hours;
   gBrush.call(brush.move, now ? [x(now[0]), x(now[1]) + x.bandwidth()] : null);
 }
@@ -96,7 +90,6 @@ export async function updateHours(ms = TRANSITION_MS) {
   const got = await collect();
   if (id !== requestId) return;
   const byH = new Map(got.map((d) => [d.h, d]));
-  // night hours have few flights; they're drawn like any hour but never named as the highest or lowest
   const floor = Math.max(MIN_LATE_HOUR, 0.02 * (d3.max(got, (d) => d.lt) || 0));
   rows = HOURS.map((h) => {
     const d = byH.get(h) || { lt: 0, dm: 0, im: 0 };
@@ -111,7 +104,6 @@ function draw(ms) {
   const drawn = rows.filter((d) => d.dm > 0);
   const solid = drawn.filter((d) => !d.thin);
   const showCtx = filters.airlines.length > 0 || filters.airport !== null || !!filters.weeks;
-  // one axis for every filter so a taller bar always means a higher share; it only stretches for a share past 70%
   y.domain([0, Math.min(1, Math.max(0.7, (d3.max(drawn, (d) => d.share) || 0) * 1.12))]).range([h - M.bottom, M.top]);
   const sel = filters.hours;
   const inSel = (d) => !sel || (d.h >= sel[0] && d.h <= sel[1]);
@@ -122,7 +114,7 @@ function draw(ms) {
   gY.select(".domain").remove();
   gY.selectAll("line").attr("stroke", COLORS.rule).attr("stroke-opacity", 0.6);
   gAxis.attr("transform", `translate(0,${h - M.bottom})`)
-    .call(d3.axisBottom(x).tickValues(HOURS.filter((v) => v % 3 === 0)).tickFormat(hourLabel).tickSize(0).tickPadding(6))
+    .call(d3.axisBottom(x).tickValues(HOURS.filter((v) => v % 3 === 0)).tickFormat(hourLabel).tickSize(0).tickPadding(Math.round(12 * textScale())))
     .call((s) => s.select(".domain").attr("stroke", COLORS.ink));
 
   gBars.selectAll("rect")
@@ -145,11 +137,10 @@ function draw(ms) {
   if (tot.dm) {
     gAvg.append("line").attr("x1", M.left).attr("x2", w - M.right).attr("y1", y(avg)).attr("y2", y(avg))
       .attr("stroke", COLORS.ink).attr("stroke-dasharray", "4 3");
-    // put the label over whichever end has no bar reaching the line (usually the quiet night hours)
-    const clear = (hs) => hs.every((hr) => rows[hr].share < avg - 0.04);
-    const atLeft = clear([0, 1, 2, 3]) || !clear([20, 21, 22, 23]);
+    const top3 = (i) => d3.max([i, i + 1, i + 2], (hr) => rows[hr].share || 0);
+    const at = d3.leastIndex(d3.range(22), (i) => top3(i));
     gAvg.append("text").attr("class", "label halo").attr("y", y(avg) - 4)
-      .attr("x", atLeft ? M.left + 4 : w - M.right).attr("text-anchor", atLeft ? "start" : "end")
+      .attr("x", x(HOURS[at + 1]) + x.bandwidth() / 2).attr("text-anchor", "middle")
       .text(`all hours ${FORMAT.pct0(avg)}`);
   }
 
@@ -178,7 +169,6 @@ function draw(ms) {
 
   srTable("hours-table", "Inherited share of delay minutes by scheduled departure hour", ["Hour", "Inherited share", "Late flights"],
     rows.map((d) => [hourLabel(d.h), d.dm ? FORMAT.pct(d.share) : "no delays", FORMAT.int(d.lt)]));
-  // say so only when a quiet hour would otherwise have been the highest or lowest
   const skipped = lo && hi && drawn.some((d) => d.thin && (d.share > hi.share || d.share < lo.share));
   d3.select("#hours-sub").html(lo && hi
     ? `Flights at ${hourLabel(lo.h)} inherit the least (<b>${FORMAT.pct0(lo.share)}</b>) and at ${hourLabel(hi.h)} the most (<b>${FORMAT.pct0(hi.share)}</b>).` +

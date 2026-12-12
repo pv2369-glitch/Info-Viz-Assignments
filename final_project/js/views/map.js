@@ -2,7 +2,7 @@ import { COLORS, INHERIT_RAMP, FORMAT, TRANSITION_MS, MIN_LATE_FOR_SHARE, shareW
 import { filters, byAirport, setFilter, rowPasses, totals } from "../state.js";
 import { loadAirport } from "../data.js";
 import { showTip, hideTip } from "../tooltip.js";
-import { frame } from "../frame.js";
+import { frame, textScale } from "../frame.js";
 import { srTable } from "../srtable.js";
 
 const MAX_EDGES = 25;
@@ -11,11 +11,11 @@ const CLUSTER_MAX_ZOOM = 8;
 const CLUSTER_PX = 14;
 const SMALL_RADIUS = 3.5;
 const TOP_LABELS = 8;
-const RING = 1.8; // px of land colour around each circle
-const HAIRLINE = 1; // px, so small hand-offs still show; the key stays linear from 0
+const RING = 1.8;
+const HAIRLINE = 1;
 
 let data, f, states, projection, zoom, gLandZ, gZoom, gLand, gStates, gEdges, gDots, gSel, gLabels, gLoc;
-let locBox = null; // screen box of the zoomed-in locator, or null when it is hidden
+let locBox = null;
 let stateSpots = [];
 let markTree = null;
 const STATE_LABEL_MIN = [26, 18];
@@ -34,6 +34,8 @@ let level = 0;
 let levels = new Map();
 let tree, drawable = [];
 let initialDm = [];
+let rankH = 0;
+let keyH = 0;
 let values = new Map();
 let marks = [];
 let edges = [];
@@ -65,12 +67,12 @@ function arc(a, b) {
 
 function tipHtml(m) {
   const v = m.v;
-  const share = v.lt >= MIN_LATE_FOR_SHARE ? shareWithNoise(v.im / v.dm, v.lt) : `- (${v.lt} late flights)`;
+  const share = v.lt >= MIN_LATE_FOR_SHARE ? shareWithNoise(v.im / v.dm, v.lt) : `too few late flights (${v.lt})`;
   const head = m.members.length > 1
     ? `<b>${m.members.length} airports around ${m.members[0].code}</b>, click to zoom in`
     : `<b>${m.members[0].code}</b> ${m.members[0].city}`;
   return `${head}<br>Delay minutes: <b>${FORMAT.int(Math.round(v.dm))}</b><br>` +
-    `Inherited: <b>${share}</b><br>Chains started: <b>${FORMAT.int(v.ch)}</b>`;
+    `Inherited: <b>${share}</b><br>Delay chains started here: <b>${FORMAT.int(v.ch)}</b>`;
 }
 
 export function initMap(d) {
@@ -80,7 +82,6 @@ export function initMap(d) {
   for (const row of data.cube) initialDm[row.o] += row.dm;
 
   f = frame("#map", resize);
-  // land zooms, state initials stay screen-size between land and circles, then the rest zooms
   gLandZ = f.svg.append("g");
   gLand = gLandZ.append("g");
   gStates = f.svg.append("g").attr("pointer-events", "none");
@@ -104,6 +105,9 @@ export function initMap(d) {
   d3.select("#map-zoom-out").on("click", () => f.svg.transition().duration(TRANSITION_MS).call(zoom.scaleBy, 0.5));
   d3.select("#map-zoom-reset").on("click", resetZoom);
   drawLegend();
+  new ResizeObserver(() => {
+    if (f.size.w && document.getElementById("map-legend").offsetHeight !== keyH) resize(f.size);
+  }).observe(document.getElementById("map-legend"));
 }
 
 export function resetZoom() {
@@ -111,8 +115,22 @@ export function resetZoom() {
 }
 
 function resize({ w, h }) {
-  projection = d3.geoAlbersUsa().fitExtent([[2, 6], [w - 2, h - 2]], states);
+  const key = document.getElementById("map-legend");
+  const kh = key.offsetHeight, gap = 6, ts = textScale();
+  const rMin = 90 * ts, rMax = 170 * ts;
+  keyH = kh;
+  projection = d3.geoAlbersUsa().fitExtent([[2, 4], [w - 2, Math.max(40, h - kh - rMin - 2 * gap)]], states);
+  const [[, ly0], [, ly1]] = d3.geoPath(projection).bounds(states);
+  const lh = ly1 - ly0;
+  rankH = Math.max(rMin, Math.min(rMax, h - lh - kh - 2 * gap - 8));
+  const y0 = Math.max(4, (h - lh - gap - kh - gap - rankH) / 2);
+  const [tx, ty] = projection.translate();
+  projection.translate([tx, ty + y0 - ly0]);
   landBox = d3.geoPath(projection).bounds(states);
+  const chartTop = document.getElementById("map").offsetTop;
+  key.style.top = `${chartTop + landBox[1][1] + gap}px`;
+  d3.select("#map-rank").style("top", `${chartTop + landBox[1][1] + gap + kh + gap}px`).style("height", `${rankH}px`);
+  if (values) drawRank();
   data.airports.forEach((a) => {
     a.xy = a.lat == null ? null : projection([a.lon, a.lat]);
   });
@@ -135,13 +153,9 @@ function resize({ w, h }) {
       .sort((a, b) => Math.hypot(a[0] - c[0], a[1] - c[1]) - Math.hypot(b[0] - c[0], b[1] - c[1]));
     stateSpots.push({ code, w: x1 - x0, h: y1 - y0, spots });
   });
-  // area tracks delay minutes (sqrt scale from 0); capped so the biggest hubs stop swallowing their neighbours
   r.range([0, Math.max(8, Math.min(22, Math.min(w, h) / 30))]);
-  // width is a length, so linear from 0
   width.range([0, Math.max(4, Math.min(w, h) / 45)]);
-  // one width scale for every airport and filter: the biggest single hand-off with no filters (DEN to LAS)
   width.domain([0, data.edgeMax]);
-  // one size scale for every filter, set by the busiest airport with no filters, so the key always means the same
   const top = d3.max(data.airports, (a) => (a.xy ? initialDm[a.i] : 0)) || 1;
   r.domain([0, top]);
   rInit.domain([0, top]).range(r.range());
@@ -150,14 +164,11 @@ function resize({ w, h }) {
   levels = new Map();
   drawLocator(w, h);
   zoom.extent([[0, 0], [w, h]]).translateExtent([[0, 0], [w, h]]);
-  // a zoomed-in view survives a resize (Export lays the page out at the paper's shape and back):
-  // put the last view you chose back at the same zoom and centre
   let view = d3.zoomIdentity;
   if (anchor) {
     const [[c0, d0], [c1, d1]] = landBox;
     view = d3.zoomIdentity.translate(w / 2, h / 2).scale(anchor.k).translate(-(c0 + anchor.u * (c1 - c0)), -(d0 + anchor.v * (d1 - d0)));
   } else zoomedFor = null;
-  // lines from a picked airport follow the new projection now; drawEgo redraws them properly once its file is in
   const sel = filters.airport;
   if (sel !== null && data.airports[sel].xy) gEdges.selectAll("path").attr("d", (d) => arc(data.airports[sel].xy, d.to.xy));
   resizing = true;
@@ -171,7 +182,6 @@ function levelFor(k) {
   return Math.min(maxLevel, Math.floor(Math.log2(k) + 1e-9));
 }
 
-// nearby small airports share one circle until you zoom in; big ones always stay separate
 function clusterLevel(lv) {
   if (levels.has(lv)) return levels.get(lv);
   const scale = lv >= maxLevel ? 0 : 2 ** lv;
@@ -216,7 +226,6 @@ function buildMarks() {
   const out = [];
   for (const m of clusterLevel(level)) {
     let members = m.members;
-    // the picked airport always gets its own circle
     if (sel !== null && members.length > 1 && members.some((a) => a.i === sel)) {
       const a = data.airports[sel];
       out.push({ key: a.code, members: [a], xy: a.xy });
@@ -236,8 +245,6 @@ function zoomed(event) {
   updateLocator();
   gZoom.attr("transform", t);
   gLandZ.attr("transform", t);
-  // clusters split or merge once the zoom settles; doing it at every level the zoom passes through
-  // restarts the move animation several times, which reads as circles jumping
   restyle();
   d3.select("#map-zoom-in").property("disabled", t.k >= MAX_ZOOM);
   d3.select("#map-zoom-out").property("disabled", t.k <= 1);
@@ -245,7 +252,6 @@ function zoomed(event) {
   document.dispatchEvent(new CustomEvent("mapzoom", { detail: t.k }));
 }
 
-// small whole-US map in the corner while zoomed in, with the current view boxed; click or drag it to move
 function drawLocator(w, h) {
   const lw = Math.max(90, Math.min(140, w * 0.16));
   const s = lw / w;
@@ -279,7 +285,6 @@ function updateLocator() {
   locBox = { x0: L.x - 4, x1: L.x + L.lw, y0: L.y - 4, y1: L.y + L.lh };
 }
 
-// the view centre as a fraction of the US outline's box, so it means the same place at any map size
 function setAnchor() {
   if (!landBox || t.k <= 1) {
     anchor = null;
@@ -298,23 +303,77 @@ function zoomEnded() {
   drawMarks(TRANSITION_MS);
 }
 
+const RANK_N = 15;
+function drawRank() {
+  const box = d3.select("#map-rank");
+  const W = box.node().clientWidth, H = rankH;
+  if (!W || !H) return;
+  const ts = textScale();
+  let s = box.select("svg");
+  if (s.empty()) {
+    s = box.append("svg").attr("role", "img");
+    s.append("text").attr("class", "rank-title label-muted");
+    s.append("g").attr("class", "axis rank-y");
+    s.append("line").attr("class", "rank-avg");
+    s.append("text").attr("class", "rank-avg-label label-muted halo");
+    s.append("g").attr("class", "rank-cols");
+  }
+  s.attr("width", W).attr("height", H);
+  const all = [...values].map(([i, v]) => ({ a: data.airports[i], v })).filter((d) => d.a.xy && d.v.n > 0);
+  const top = all.sort((p, q) => q.v.dm - p.v.dm).slice(0, RANK_N).filter((d) => d.v.lt >= MIN_LATE_FOR_SHARE)
+    .map((d) => ({ ...d, share: d.v.im / d.v.dm })).sort((p, q) => q.share - p.share);
+  const avg = d3.sum(all, (d) => d.v.im) / (d3.sum(all, (d) => d.v.dm) || 1);
+  s.attr("aria-label", `The ${top.length} busiest airports ranked by share of delay inherited`);
+  const titleH = 16 * ts + 8, codeH = 12 * ts + 8, left = 34 * ts;
+  s.select(".rank-title").attr("x", 0).attr("y", 12 * ts)
+    .text(top.length ? `The ${top.length} busiest airports, ranked by share inherited` : "");
+  const ext = d3.extent([...top.map((d) => d.share), avg]);
+  const lo = Math.max(0, Math.floor(((ext[0] ?? 0.2) - 0.02) * 20) / 20), hi = Math.ceil(((ext[1] ?? 0.6) + 0.02) * 20) / 20;
+  const y = d3.scaleLinear().domain([lo, hi]).range([H - codeH, titleH + 4]);
+  const x = d3.scaleBand().domain(top.map((d) => d.a.i)).range([left, W]).padding(0.1);
+  s.select(".rank-y").attr("transform", `translate(${left},0)`)
+    .call(d3.axisLeft(y).ticks(Math.max(2, Math.floor((H - codeH - titleH) / (18 * ts)))).tickFormat(d3.format(".0%")).tickSize(-(W - left)).tickPadding(6))
+    .call((g) => g.select(".domain").remove())
+    .call((g) => g.selectAll("line").attr("stroke", COLORS.rule).attr("stroke-opacity", 0.6));
+  s.select(".rank-avg").attr("x1", left).attr("x2", W).attr("y1", y(avg)).attr("y2", y(avg))
+    .attr("stroke", COLORS.ink).attr("stroke-dasharray", "3 3");
+  s.select(".rank-avg-label").attr("x", W).attr("y", y(avg) - 4).attr("text-anchor", "end")
+    .text(top.length ? `all airports ${FORMAT.pct0(avg)}` : "");
+  const sel = filters.airport;
+  const col = s.select(".rank-cols").selectAll("g.col").data(top, (d) => d.a.i).join((en) => {
+    const g = en.append("g").attr("class", "col");
+    g.append("rect").attr("fill", "transparent");
+    g.append("line").attr("stroke", COLORS.faint);
+    g.append("circle").attr("stroke", COLORS.ink);
+    g.append("text").attr("text-anchor", "middle");
+    return g;
+  });
+  col.attr("transform", (d) => `translate(${x(d.a.i) + x.bandwidth() / 2},0)`)
+    .on("mousemove", (e, d) => showTip(e, tipHtml({ members: [d.a], v: d.v })))
+    .on("mouseleave", hideTip)
+    .on("click", (e, d) => setFilter("airport", sel === d.a.i ? null : d.a.i));
+  col.select("rect").attr("x", -x.step() / 2).attr("width", x.step()).attr("y", titleH).attr("height", H - titleH);
+  col.select("line").attr("y1", H - codeH).attr("y2", (d) => y(d.share));
+  col.select("circle").attr("cy", (d) => y(d.share)).attr("r", (d) => (d.a.i === sel ? 7 : 5.5) * Math.min(ts, 1.2))
+    .attr("fill", (d) => INHERIT_RAMP(d.share)).attr("stroke-width", (d) => (d.a.i === sel ? 2 : 1));
+  col.select("text").attr("y", H - 2).attr("class", (d) => (d.a.i === sel ? "label-strong" : "label")).text((d) => d.a.code);
+}
+
 function drawLegend() {
   const lg = d3.select("#map-legend");
   const ramp = lg.append("span");
   ramp.append("span").text("% of delay inherited ");
-  const s = ramp.append("svg").attr("width", 160).attr("height", 14);
+  ramp.append("span").text(`≤${FORMAT.pct0(INHERIT_RAMP.domain()[0])} `);
+  const s = ramp.append("svg");
   const grad = s.append("defs").append("linearGradient").attr("id", "inh-grad");
   const [lo, hi] = INHERIT_RAMP.domain();
   d3.range(0, 1.01, 0.1).forEach((v) => grad.append("stop").attr("offset", v).attr("stop-color", INHERIT_RAMP(lo + v * (hi - lo))));
-  // the ramp is clamped, so the ends read "or less" / "or more"
-  s.attr("width", 176).attr("height", 24);
-  s.append("text").attr("class", "label-muted").attr("x", 0).attr("y", 10).text(`≤${FORMAT.pct0(lo)}`);
-  s.append("rect").attr("x", 34).attr("y", 2).attr("width", 100).attr("height", 9).attr("fill", "url(#inh-grad)");
-  s.append("text").attr("class", "label-muted").attr("x", 138).attr("y", 10).text(`≥${FORMAT.pct0(hi)}`);
-  // one middle tick so the colours in between can be read
-  const mid = 0.4, mx = 34 + (100 * (mid - lo)) / (hi - lo);
+  s.attr("width", 100).style("height", "calc(13px + 1.25em)").style("vertical-align", "text-top");
+  s.append("rect").attr("x", 0).attr("y", 2).attr("width", 100).attr("height", 9).attr("fill", "url(#inh-grad)");
+  ramp.append("span").text(` ≥${FORMAT.pct0(hi)}`);
+  const mid = 0.4, mx = (100 * (mid - lo)) / (hi - lo);
   s.append("line").attr("x1", mx).attr("x2", mx).attr("y1", 2).attr("y2", 14).attr("stroke", COLORS.ink).attr("stroke-width", 1);
-  s.append("text").attr("class", "label-muted").attr("x", mx).attr("y", 23).attr("text-anchor", "middle").text(FORMAT.pct0(mid));
+  s.append("text").attr("class", "label-muted").attr("x", mx).attr("y", 13).attr("dy", "1em").attr("text-anchor", "middle").text(FORMAT.pct0(mid));
   const few = lg.append("span").attr("id", "map-few-key");
   const fs = few.append("svg").attr("width", 12).attr("height", 12);
   fs.append("circle").attr("cx", 6).attr("cy", 6).attr("r", 4.5).attr("fill", "#ffffff").attr("stroke", COLORS.outline);
@@ -323,10 +382,8 @@ function drawLegend() {
   lg.append("span").attr("id", "map-line-key").style("display", "none");
 }
 
-// sizes keep the no-filter scale, so say so when a filter makes everything shrink
-const scaleNote = () => (filters.airlines.length || filters.weeks || filters.hours ? " (all-flights scale)" : "");
+const scaleNote = () => (filters.airlines.length || filters.weeks || filters.hours ? " (same scale as all flights)" : "");
 
-// round sample values below the max: top/100, top/10, top, where top is the max rounded down to one digit
 function sampleValues(max, fracs) {
   const mag = 10 ** Math.floor(Math.log10(max));
   const top = Math.floor(max / mag) * mag;
@@ -336,7 +393,7 @@ function sampleValues(max, fracs) {
 function drawLineKey() {
   const vals = sampleValues(width.domain()[1], [0.1, 1]);
   const key = d3.select("#map-line-key").html("");
-  key.append("span").text(`late-aircraft minutes handed on${scaleNote()} `);
+  key.append("span").text(`minutes handed on${scaleNote()} `);
   const s = key.append("svg").attr("height", 14);
   let x = 0;
   vals.forEach((v) => {
@@ -349,7 +406,7 @@ function drawLineKey() {
 }
 
 function drawSizeKey() {
-  const vals = sampleValues(r.domain()[1], [0.01, 0.1, 1]);
+  const vals = sampleValues(r.domain()[1], [0.1, 0.4, 1]);
   const rr = vals.map(r);
   const big = rr[rr.length - 1];
   const key = d3.select("#map-size-key").html("");
@@ -357,35 +414,34 @@ function drawSizeKey() {
   const s = key.append("svg").attr("height", 2 * big + 2);
   let x = 1;
   vals.forEach((v, i) => {
-    s.append("circle").attr("cx", x + rr[i]).attr("cy", 2 * big + 1 - rr[i]).attr("r", rr[i])
+    s.append("circle").attr("cx", x + rr[i]).attr("cy", big + 1).attr("r", rr[i])
       .attr("fill", "none").attr("stroke", COLORS.outline);
-    s.append("text").attr("class", "label-muted").attr("x", x + 2 * rr[i] + 4).attr("y", 2 * big).text(FORMAT.minutes(v));
-    x += 2 * rr[i] + 40;
+    const label = s.append("text").attr("class", "label-muted").attr("x", x + 2 * rr[i] + 4).attr("y", big + 1).attr("dy", "0.35em").text(FORMAT.minutes(v));
+    x += 2 * rr[i] + 4 + label.node().getComputedTextLength() + 14;
   });
-  s.attr("width", x);
+  s.attr("width", x - 14);
 }
 
 export function updateMap(ms = TRANSITION_MS) {
   if (!ready) return;
   values = new Map(byAirport().map((g) => [g.key, g.value]));
   drawSizeKey();
+  drawRank();
   drawMarks(ms);
 
   const sel = filters.airport;
   if (sel === null) {
     requestId++;
-    // unpicking leaves the view where it is; Reset zoom is there to go back out
     zoomedFor = null;
     edges = [];
     gEdges.selectAll("*").remove();
     d3.select("#map-line-key").style("display", "none");
     d3.select("#map-few-key").style("display", null);
     const rows = data.airports.filter((a) => a.xy && values.get(a.i)?.n > 0).map((a) => ({ a, v: values.get(a.i) }));
-    srTable("map-table", "Airports by delay minutes, largest 30", ["Airport", "City", "Delay minutes", "Inherited share", "Chains started"],
+    srTable("map-table", "Airports by delay minutes, largest 30", ["Airport", "City", "Delay minutes", "Inherited share", "Delay chains started here"],
       rows.sort((a, b) => b.v.dm - a.v.dm).slice(0, 30).map((d) => [d.a.code, d.a.city, FORMAT.int(Math.round(d.v.dm)),
         d.v.lt >= MIN_LATE_FOR_SHARE ? shareWithNoise(d.v.im / d.v.dm, d.v.lt) : "too few late flights", FORMAT.int(d.v.ch)]));
-    // describe the spread at the busiest airports rather than crown one, so small airports aren't over-read
-    const hubs = rows.slice(0, 10).filter((d) => d.v.lt >= MIN_LATE_FOR_SHARE);
+    const hubs = rows.slice(0, RANK_N).filter((d) => d.v.lt >= MIN_LATE_FOR_SHARE);
     const lo = d3.least(hubs, (d) => d.v.im / d.v.dm);
     const hi = d3.greatest(hubs, (d) => d.v.im / d.v.dm);
     const pct = (d) => FORMAT.pct0(d.v.im / d.v.dm);
@@ -398,7 +454,6 @@ export function updateMap(ms = TRANSITION_MS) {
   drawEgo(data.airports[sel]);
 }
 
-// circles overlap (DAL sits on DFW), so the pointer goes to the circle whose centre is closest
 function markAt(e, fallback) {
   const [px, py] = d3.pointer(e, f.svg.node());
   let best = fallback, bd = Infinity;
@@ -420,7 +475,6 @@ function drawMarks(ms) {
   const sel = filters.airport;
   const start = (m) => before.get(m.members[0].i) || m.xy;
   const end = (m) => after.get(m.members[0].i) || m.xy;
-  // each airport is a land-coloured ring under its circle, so a small airport sitting on a big one (MDW on ORD) cuts a gap into it
   const g = gDots.selectAll("g.mk")
     .data(marks, (m) => m.key)
     .join(
@@ -458,7 +512,6 @@ function drawMarks(ms) {
   restyle();
 }
 
-// circles, strokes and labels keep their screen size at any zoom
 function restyle() {
   const { k } = t;
   const sel = filters.airport;
@@ -488,7 +541,6 @@ function inView([x, y]) {
   return x >= 0 && x <= w && y >= 0 && y <= h;
 }
 
-// a state's initials go at the first spot inside it with no circle in the way, if the state is big enough on screen
 function drawStates(boxes = []) {
   const { k } = t;
   const reach = (r.range()[1] + LABEL_CLEARANCE) / k;
@@ -515,9 +567,9 @@ function drawStates(boxes = []) {
     .filter((s) => s.at && inView(t.apply(s.at)))
     .filter((s) => {
       const [x, y] = t.apply(s.at);
-      if (boxes.some((b) => x + 9 > b.x0 && x - 9 < b.x1 && y + 6 > b.y0 && y - 6 < b.y1)) return false;
-      // keep state initials off each other too (WV/MD)
-      if (taken.some(([px, py]) => Math.abs(px - x) < 22 && Math.abs(py - y) < 16)) return false;
+      const ts = textScale();
+      if (boxes.some((b) => x + 12 * ts > b.x0 && x - 12 * ts < b.x1 && y + 8 * ts > b.y0 && y - 8 * ts < b.y1)) return false;
+      if (taken.some(([px, py]) => Math.abs(px - x) < 22 * ts && Math.abs(py - y) < 16 * ts)) return false;
       taken.push([x, y]);
       return true;
     }) : [];
@@ -532,15 +584,14 @@ function drawStates(boxes = []) {
     .text((d) => d.code);
 }
 
-// labels live outside the zoom group so text never scales
 const measure = document.createElement("canvas").getContext("2d");
-const FONTS = { "label halo": "400 11px", "label-strong halo": "650 11.5px", "label-sel halo": "700 13px" };
+const FONTS = { "label halo": [400, 12], "label-strong halo": [650, 12], "label-sel halo": [700, 13] };
 function textWidth(text, cls) {
-  measure.font = `${FONTS[cls]} ${getComputedStyle(document.body).fontFamily}`;
+  const [wt, px] = FONTS[cls];
+  measure.font = `${wt} ${px * textScale()}px ${getComputedStyle(document.body).fontFamily}`;
   return measure.measureText(text).width;
 }
 
-// each label tries right, left, above, below, then the four diagonals of its circle, and is dropped if all eight hit an earlier label
 function place(items, pre = []) {
   const { w, h } = f.size;
   const boxes = [...pre];
@@ -549,7 +600,7 @@ function place(items, pre = []) {
   const out = [];
   for (const d of items) {
     const tw = textWidth(d.text, d.cls);
-    const th = d.cls === "label-sel halo" ? 15 : 13;
+    const th = Math.round((d.cls === "label-sel halo" ? 16 : 14) * textScale());
     const [x, y] = d.xy;
     const g = d.gap;
     const tries = [
@@ -583,7 +634,6 @@ function drawLabels() {
     const rr = Math.max(5, r(pm.v.dm)) + 5;
     pre.push({ x0: x - rr, x1: x + rr, y0: y - rr, y1: y + rr });
   }
-  // the picked airport goes first so it always gets its tag
   if (pm) {
     const a = pm.members[0];
     items.push({ key: "sel", xy: t.apply(pm.xy), gap: Math.max(5, r(pm.v.dm)) + 7, text: `${a.code} ${a.city}`, cls: "label-sel halo" });
@@ -645,10 +695,8 @@ async function drawEgo(src) {
     .attr("stroke-linecap", "round")
     .attr("stroke-opacity", 0.55);
   d3.select("#map-line-key").style("display", null);
-  // with an airport picked every other circle is grey, so the white key no longer applies
   d3.select("#map-few-key").style("display", "none");
   restyle();
-  // only move the view if some of the picked airport's hand-offs would be off screen, so picks don't shake the map
   if (zoomedFor !== src.i) {
     zoomedFor = src.i;
     const pts = [src.xy, ...edges.map((d) => d.to.xy)];

@@ -25,7 +25,7 @@
       <div class="titles">
         <h1 id="title" aria-live="polite">Loading 22.5 million flights…</h1>
         <p class="caveat"><strong>This shows where delay travelled, not who caused it.</strong>
-          "Inherited" means the airline put the delay down to the plane arriving late from its last flight.</p>
+          "Inherited" means the airline reported the delay as caused by the plane arriving late from its last flight.</p>
       </div>
       <div class="filters">
         <span class="chip" id="airline-chip"><span>Airline</span> <b id="airline-text">All airlines</b>
@@ -37,7 +37,7 @@
         <span class="chip" id="dates-chip"><span>Dates</span> <b id="dates-text">Jan 1, 2023 - Dec 31, 2025</b>
           <button type="button" class="chip-x" id="dates-clear" aria-label="Clear dates" hidden><svg class="ic" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-2.6,-2.6L2.6,2.6M2.6,-2.6L-2.6,2.6"/></svg></button></span>
         <button type="button" class="reset" id="reset">Reset</button>
-        <button type="button" class="export" id="export" title="Opens the print dialog; choose Save as PDF">Export PDF</button>
+        <button type="button" class="export" id="export" title="Opens the print dialog. Choose Save as PDF.">Export PDF</button>
       </div>
     </header>
 
@@ -56,6 +56,7 @@
         <div class="chart" id="map" role="img" aria-describedby="map-sub" aria-label="Map of US airports: circle size is delay minutes, shade is the share inherited"></div>
         <div class="sr-only" id="map-table"></div>
         <div class="legend" id="map-legend"></div>
+        <div id="map-rank"></div>
       </section>
 
       <section class="panel panel-airlines">

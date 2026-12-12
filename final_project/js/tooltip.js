@@ -19,7 +19,6 @@ export function hideTip() {
   tip.hidden = true;
 }
 
-// touch screens send no hover, so a tap replays a mousemove at that spot; a tap on nothing with a tooltip closes it
 let shownByTap = false;
 document.addEventListener("pointerdown", (e) => {
   if (e.pointerType !== "touch") return;

@@ -1,7 +1,7 @@
 import { COLORS, FORMAT, TRANSITION_MS } from "../config.js";
 import { filters, byWeek, setFilter } from "../state.js";
 import { showTip, hideTip } from "../tooltip.js";
-import { frame } from "../frame.js";
+import { frame, textScale } from "../frame.js";
 import { srTable } from "../srtable.js";
 
 const M = { top: 26, right: 10, bottom: 30, left: 40 };
@@ -20,7 +20,7 @@ export function initWeeks(d) {
   f = frame("#weeks", () => {
     ready = true;
     updateWeeks(0);
-  });
+  }, M);
   gBands = f.svg.append("g");
   gY = f.svg.append("g").attr("class", "axis");
   gBars = f.svg.append("g");
@@ -40,7 +40,6 @@ const rangeText = (i0, i1) => {
   return `${FORMAT.day(a.start)} - ${FORMAT.day(new Date(+b.start + 6 * 864e5))} (${n} week${n === 1 ? "" : "s"})`;
 };
 
-// while dragging, say exactly which weeks the brush will pick
 function brushing(event) {
   if (!event.sourceEvent || !event.selection) return;
   const [a, b] = event.selection;
@@ -56,12 +55,10 @@ function brushing(event) {
 function brushed(event) {
   if (!event.sourceEvent) return;
   const px = d3.pointer(event.sourceEvent, f.svg.node())[0];
-  // a click anywhere clears the dates, including on the picked range (where the brush would otherwise drag it)
   if (!event.selection || (pressX !== null && Math.abs(px - pressX) < 4)) setFilter("weeks", null);
   else {
     const [a, b] = event.selection;
     let lo = weekAt(a + x.step() / 2), hi = weekAt(b - x.step() / 2);
-    // a drag narrower than one bar would round to an empty range, so it picks the week it's on
     if (hi < lo) lo = hi = weekAt((a + b) / 2);
     setFilter("weeks", [lo, hi]);
   }
@@ -70,7 +67,6 @@ function brushed(event) {
   gBrush.call(brush.move, now ? [x(now[0]), x(now[1]) + x.bandwidth()] : null);
 }
 
-// re-check the claim for the current selection: do heavy-delay weeks inherit more than light ones?
 function weeksClaim(rows) {
   const full = rows.filter((d) => d.wk.days === 7 && d.own + d.inh > 0).sort((a, b) => (a.own + a.inh) - (b.own + b.inh));
   if (full.length < 8) return "Too few weeks with delays here to compare bad weeks with light ones.";
@@ -118,7 +114,6 @@ export function updateWeeks(ms = TRANSITION_MS) {
     .attr("opacity", (d) => (d.wk.days < 7 ? 0.5 : 1));
   col.select(".inh").attr("fill", (d) => (inSel(d) ? COLORS.teal : COLORS.neutral));
   col.select(".own").attr("fill", (d) => (inSel(d) ? COLORS.slate : COLORS.neutral));
-  // light grey alone is too faint on white, so unselected weeks get one outline around the whole column
   col.select(".edge").attr("x", (d) => x(d.wk.i)).attr("width", x.bandwidth())
     .attr("stroke", (d) => (inSel(d) ? "none" : COLORS.outline)).attr("stroke-width", 0.6)
     .transition().duration(ms).attr("y", (d) => y(d.inh + d.own)).attr("height", (d) => Math.max(0, y(0) - y(d.inh + d.own)));
@@ -127,7 +122,6 @@ export function updateWeeks(ms = TRANSITION_MS) {
   col.select(".own").attr("x", (d) => x(d.wk.i)).attr("width", x.bandwidth())
     .transition().duration(ms).attr("y", (d) => y(d.inh + d.own)).attr("height", (d) => Math.max(0, y(d.inh) - y(d.inh + d.own)));
 
-  // months placed by date, so a label sits under the weeks it covers; alternate months get a faint band to aim the brush
   const t0 = +data.weeks[0].start;
   const [r0, r1] = x.range();
   const px = (t) => Math.max(r0, Math.min(r1, r0 + ((t - t0) / WEEK) * x.step()));
@@ -136,7 +130,8 @@ export function updateWeeks(ms = TRANSITION_MS) {
     .map((m, i) => ({ m, i, x0: px(+m), x1: px(+d3.utcMonth.offset(m, 1)) }))
     .filter((d) => d.x1 - d.x0 > 1);
   const mw = d3.median(months, (d) => d.x1 - d.x0);
-  const label = mw >= 24 ? MONTHS : mw >= 9 ? (m) => MONTHS(m)[0] : (m) => (m.getUTCMonth() % 3 ? "" : MONTHS(m)[0]);
+  const ts = textScale();
+  const label = mw >= 34 * ts ? MONTHS : mw >= 12 * ts ? (m) => MONTHS(m)[0] : (m) => (m.getUTCMonth() % 3 ? "" : MONTHS(m)[0]);
   gBands.selectAll("rect")
     .data(months.filter((d) => d.m.getUTCMonth() % 2), (d) => +d.m)
     .join("rect")
@@ -164,7 +159,6 @@ export function updateWeeks(ms = TRANSITION_MS) {
 
   d3.select("#weeks-sub").html(weeksClaim(rows.filter(inSel)));
 
-  // name the worst full week of whatever is selected
   const full = rows.filter((d) => d.wk.days === 7 && inSel(d));
   const peak = d3.greatest(full, (d) => d.own + d.inh);
   gAnnot.selectAll("*").remove();

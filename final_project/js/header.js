@@ -10,7 +10,6 @@ export function scopeText() {
   if (filters.airport !== null) parts.push("at " + data.airports[filters.airport].code);
   if (filters.airlines.length) parts.push("on " + airlinesText());
   if (filters.hours) parts.push("departing " + hoursText());
-  // the dates chip already says 2023-25, so the title only names dates when they are filtered
   if (filters.weeks) parts.push("from " + datesText().replace(" - ", " to "));
   return parts.join(" ");
 }
@@ -36,7 +35,6 @@ export function datesText() {
   return FORMAT.day(first) + " - " + FORMAT.day(last);
 }
 
-// printable area that fits both Letter and A4 landscape with 0.3in margins, in CSS px
 const PAPER = [998, 736];
 const PRINT_W = 1280;
 
@@ -44,8 +42,6 @@ function printLayout(on) {
   const root = document.documentElement;
   root.classList.toggle("print-layout", on);
   if (!on) return;
-  // one fixed width for every window, so text prints at about 6.5pt or more (11px labels × 998/1280);
-  // copying a wide window's width would shrink it below what paper can show. Height follows the paper
   const w = PRINT_W;
   root.style.setProperty("--print-w", `${w}px`);
   root.style.setProperty("--print-h", `${Math.round((w * PAPER[1]) / PAPER[0])}px`);
@@ -64,12 +60,9 @@ export function initHeader(d) {
     resetZoom();
   });
   d3.select("#export").on("click", () => window.print());
-  // the charts are redrawn at the paper's size and the screen layout is put straight back, all before the
-  // browser paints, so the page never visibly jumps. The print CSS then lays the page out at that same size
   addEventListener("beforeprint", () => {
     printLayout(true);
     document.dispatchEvent(new Event("printlayout"));
-    // zero-length transitions still wait for the next frame, which a print doesn't give them
     for (let i = 0; i < 3; i++) d3.timerFlush();
     printLayout(false);
   });
@@ -79,11 +72,9 @@ export function initHeader(d) {
   });
 }
 
-// the title is the finding, so a long filtered one shrinks to fit its two lines instead of being cut off
 function fitTitle() {
   const h1 = document.getElementById("title");
   h1.style.fontSize = "";
-  // the header always has room for a two-line title, so filters never change its height (and the charts' size)
   const cs = getComputedStyle(h1);
   const caveat = document.querySelector(".caveat");
   h1.parentNode.style.minHeight = `${2 * parseFloat(cs.lineHeight) + parseFloat(cs.marginBottom) + caveat.offsetHeight}px`;
@@ -111,7 +102,7 @@ export function updateHeader() {
   const t = totals();
   const share = t.dm ? t.im / t.dm : 0;
   d3.select("#title").text(t.dm
-    ? `${FORMAT.pct0(share)} of delay ${scopeText()} was inherited from the plane's last flight`.replace("  ", " ")
+    ? `Airlines say ${FORMAT.pct0(share)} of delay ${scopeText()} was inherited from the plane's last flight`.replace("  ", " ")
     : `No delayed flights ${scopeText()}`.trim());
   fitTitle();
 
@@ -129,7 +120,6 @@ export function updateHeader() {
   const filtered = filters.airlines.length > 0 || filters.airport !== null || filters.weeks || filters.hours;
   d3.select("#kpi-delay").text(FORMAT.minutes(t.dm));
   d3.select("#kpi-delay-note").text(filtered ? `${FORMAT.pct(t.dm / grand.dm)} of all ${FORMAT.minutes(grand.dm)}` : `on ${FORMAT.int(t.lt)} late arrivals`);
-  // with no delay minutes there is no share to show, and 0.0% would read as "nothing inherited"
   d3.select("#kpi-inh").text(t.dm ? FORMAT.pct(share) : "-");
   d3.select("#kpi-inh-note").text(!t.dm ? "no delays in this selection" : filtered ? `all flights: ${FORMAT.pct(grand.im / grand.dm)}` : `${FORMAT.minutes(t.im)} minutes`);
   d3.select("#kpi-chains").text(FORMAT.int(t.ch));

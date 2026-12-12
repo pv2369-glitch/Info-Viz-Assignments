@@ -24,7 +24,6 @@ function reducer(keys) {
   return [add, remove, init];
 }
 
-// the main cube is all hours by default, or the picked hour slices stacked together
 function buildCube(rows) {
   const cf = crossfilter(rows);
   dims.week = cf.dimension((d) => d.w);
@@ -58,7 +57,6 @@ export function hourPasses(h) {
   return !filters.hours || (h >= filters.hours[0] && h <= filters.hours[1]);
 }
 
-// the same filters, for rows that live outside crossfilter (per-airport files)
 export function rowPasses(w, a, h) {
   if (filters.airlines.length && !filters.airlines.includes(a)) return false;
   if (filters.weeks && (w < filters.weeks[0] || w > filters.weeks[1])) return false;

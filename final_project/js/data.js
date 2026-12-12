@@ -32,7 +32,6 @@ export function loadHours(h) {
   return hourCache.get(h);
 }
 
-// the top 10 chains for the current filters; files are cached, so stepping through filters reuses them
 const chainFiles = new Map();
 const loadChainFile = (path) => {
   if (!chainFiles.has(path)) chainFiles.set(path, d3.json(path).catch((e) => (chainFiles.delete(path), Promise.reject(e))));

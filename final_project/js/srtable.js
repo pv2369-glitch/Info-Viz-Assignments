@@ -1,4 +1,3 @@
-// each chart gets a table only screen readers see, so nothing is hover-only for them
 export function srTable(id, caption, cols, rows) {
   const box = d3.select(`#${id}`);
   if (box.empty()) return;

@@ -1,5 +1,11 @@
-// draws charts at the panel's real pixel size so text stays the same size on any screen
-export function frame(selector, onResize) {
+const root = document.documentElement;
+const setScale = () => root.style.setProperty("--k", Math.min(1.4, Math.max(1, innerWidth / 1440)).toFixed(3));
+setScale();
+addEventListener("resize", setScale);
+export const textScale = () => parseFloat(getComputedStyle(root).getPropertyValue("--k")) || 1;
+
+export function frame(selector, onResize, margins) {
+  const base = margins ? { ...margins } : null;
   const el = document.querySelector(selector);
   const svg = d3.select(el).append("svg");
   const size = { w: 0, h: 0 };
@@ -10,17 +16,16 @@ export function frame(selector, onResize) {
     if (w === size.w && h === size.h) return;
     size.w = w;
     size.h = h;
-    // the viewBox lets the print CSS shrink a chart into its panel if it was ever drawn at the wrong size
     svg.attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`);
+    if (base) {
+      const k = textScale();
+      for (const key in base) margins[key] = Math.round(base[key] * k);
+    }
     onResize(size);
   };
-  // while printing, charts only redraw when the page is laid out for paper (header.js), and do it at once;
-  // any other print-time resize is ignored so the printout never catches a chart half-redrawn
   let printing = false;
   document.addEventListener("printlayout", measure);
   addEventListener("beforeprint", () => { printing = true; });
-  // Chrome and Edge fire afterprint while the print dialog is still open and may redraw the preview later,
-  // so the charts stay at paper size until the person is back on the page
   const back = () => {
     if (!printing) return;
     printing = false;
